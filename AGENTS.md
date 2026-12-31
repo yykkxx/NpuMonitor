@@ -10,7 +10,7 @@
 
 - 目标设备：OnePlus 13 / 骁龙 8 Elite (SM8750) / Android 15+，包名 `com.yykkxx.npumonitor`
 - 仓库：https://github.com/yykkxx/NpuMonitor
-- 当前版本：**1.4.2（versionCode 11）**
+- 当前版本：**1.4.3（versionCode 12）**
 - 技术栈：Kotlin + Jetpack Compose + **Material Design 3**（默认亮色，可切暗色），minSdk 26 / targetSdk 34，AGP 8.3.1，Gradle 8.4，JDK 17
 
 ## 2. 构建环境（沙箱内已装好，直接可用）
@@ -44,7 +44,7 @@ cd /workspace/NpuMonitor
 | `MainActivity.kt` | 全部 Compose UI：顶部紧凑 NPU 面板 + 「概览 / 图表 / 控制」三 Tab；自动开始监控、自动检测权限、自动检查更新、CSV 导出、备份恢复、诊断 |
 | `Charts.kt` | `LineChartCard`（带刻度/峰值/均值/填充）、`CompactLineChart`（紧凑迷你曲线）、`historySeries()` |
 | `SparklineView.kt` | 悬浮窗用的轻量自定义 View 曲线（不依赖 Compose） |
-| `OverlayManager.kt` | `TYPE_APPLICATION_OVERLAY` 悬浮窗，纯 View 构建；当前 **宽 88dp**，折叠态仅标题 + 大数字 + 22dp 曲线，展开显示系统/温度迷你曲线；250ms 节流刷新 |
+| `OverlayManager.kt` | `TYPE_APPLICATION_OVERLAY` 悬浮窗，纯 View 构建；窗口宽度必须写成**像素值 = 屏宽 × 30%**（`WindowManager.LayoutParams.width` 不能用 `WRAP_CONTENT`，否则 MATCH_PARENT 子视图会被按屏宽测量撑满屏幕），折叠态仅标题 + 大数字 + 22dp 曲线，展开显示系统/温度迷你曲线；250ms 节流刷新 |
 | `OwnUsage.kt` | 本应用自身 CPU%（`/proc/self/stat` 差分）与内存 MB |
 | `CsvExporter.kt` | CSV 导出（UTF-8 BOM，动态 `coreN_pct / coreN_mhz` 列） |
 | `UpdateChecker.kt` | 更新检查与下载安装：元数据源依次 `raw.githubusercontent.com/…/master/update.json` → jsDelivr → gh-proxy → ghfast → GitHub Releases API；APK 依次 GitHub 原址 + gh-proxy / ghfast / ghproxy 镜像；校验包名、versionCode、签名一致后经 FileProvider 安装 |
@@ -98,14 +98,14 @@ rm -f /tmp/.gh_token
 - **Shizuku**：13.1.5 的 `Shizuku.newProcess` 是 private，`Privilege.newShizukuProcess()` 用反射调用；Sui 识别靠 `/data/adb/modules/sui`、`/data/adb/sui`、包 `rikka.sui`。
 - **debugfs 路径**：不同 ROM 挂载点可能不同，必须走 `Sampler.findDebugfs()`，不要写死 `/sys/kernel/debug`。
 - **Material 3 API**：material3 1.2.0 没有 `ElevatedCardDefaults`，用 `CardDefaults.elevatedCardColors(...)`；分段选择用 `SingleChoiceSegmentedButtonRow + SegmentedButton`（需 `@OptIn(ExperimentalMaterial3Api::class)`）。
-- **纯 View 悬浮窗**：`OverlayManager` 改动要保持 88dp 宽度下不截断，字号 7.5~20sp，别引入 Compose。
+- **纯 View 悬浮窗**：`OverlayManager` 改动要保持屏宽 30% 宽度下不截断，字号 7.5~20sp，别引入 Compose；窗口宽度是 `WindowManager.LayoutParams.width` 上的像素值，改 `root.layoutParams` 无效。
 - **轻量化**：不要加常驻轮询、不要恢复每次采样起进程；新增采样项优先放进 `Sampler.sampleBody()` 的批量脚本里，并考虑是否降频。
 - **真机未验证**：本沙箱没有连接设备，所有版本只通过了单测、编译、签名校验与 CI，**从未在 OnePlus 13 上实跑**。涉及系统行为（通知、悬浮窗、Shizuku、安装器）的改动，交付时要提醒用户真机验证，并请用户回传「诊断信息 / 权限检测」报告。
 
 ## 8. 常见改动入口
 
 - **加一个新采样指标**：`Sampler.sampleBody()` 加段 → `Sampler.parse()` 解析 → `Models.kt` 字段 → `MonitorRepository.onSample()` 写入 `HistoryPoint` → `CsvExporter.buildCsv()` 加列 →（可选）`MainActivity` 图表 / `OverlayManager` 展示；同步更新 `SamplerTest` / `CsvExporterTest`。
-- **改悬浮窗尺寸/内容**：只改 `OverlayManager.kt`（宽度在 `LinearLayout.LayoutParams(dp(ctx, 88), …)`，高度在各控件 `LayoutParams` 与 `topMargin`）。
+- **改悬浮窗尺寸/内容**：只改 `OverlayManager.kt`（宽度在 `showInternal()` 的 `cardW = (screenW * 0.30f)…`，高度在各控件 `LayoutParams` 与 `topMargin`）。
 - **改采样策略**：`MonitorService.dynamicIntervalMs()` 与 `Prefs.intervalMs` 范围、`MainActivity` 的 `SegmentedButton` 选项、`README` 说明。
 - **检查更新/镜像**：`UpdateChecker.kt` 顶部 URL 常量与 `mirrorUrls()`；`update.json` 同步。
 - **UI 风格**：全部在 `MainActivity.kt` 的 `MonitorApp()` 与 `SectionCard()`；图表在 `Charts.kt`。

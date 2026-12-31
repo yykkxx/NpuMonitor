@@ -19,6 +19,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -72,9 +74,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -569,6 +576,24 @@ private fun MonitorApp() {
                                 fontSize = 11.sp
                             )
                         }
+                        // 悬浮窗开关（右上角，与暗色模式并列）
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (state.overlayVisible) cs.primaryContainer
+                                    else cs.surfaceContainerHighest
+                                )
+                                .clickable { toggleOverlay() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            OverlayGlyph(
+                                visible = state.overlayVisible,
+                                tint = if (state.overlayVisible) cs.onPrimaryContainer else cs.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(2.dp))
                         Text(
                             if (darkMode) "深色" else "亮色",
                             color = cs.onSurfaceVariant,
@@ -1491,3 +1516,39 @@ private fun StatusPill(text: String, color: Color) {
     }
 }
 
+/** 悬浮窗开关图标：主窗口框 + 右下角悬浮小窗（显示时实心高亮，隐藏时仅描边）。 */
+@Composable
+private fun OverlayGlyph(visible: Boolean, tint: Color) {
+    Canvas(modifier = Modifier.size(19.dp)) {
+        val cw = size.width
+        val ch = size.height
+        // 主窗口
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(cw * 0.06f, ch * 0.14f),
+            size = Size(cw * 0.88f, ch * 0.68f),
+            cornerRadius = CornerRadius(2.6.dp.toPx()),
+            style = Stroke(width = 1.7.dp.toPx())
+        )
+        // 右下角悬浮小窗
+        val smallTop = Offset(cw * 0.42f, ch * 0.44f)
+        val smallSize = Size(cw * 0.48f, ch * 0.42f)
+        val smallRadius = CornerRadius(1.8.dp.toPx())
+        if (visible) {
+            drawRoundRect(
+                color = tint,
+                topLeft = smallTop,
+                size = smallSize,
+                cornerRadius = smallRadius
+            )
+        } else {
+            drawRoundRect(
+                color = tint.copy(alpha = 0.55f),
+                topLeft = smallTop,
+                size = smallSize,
+                cornerRadius = smallRadius,
+                style = Stroke(width = 1.3.dp.toPx())
+            )
+        }
+    }
+}

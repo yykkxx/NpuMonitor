@@ -121,9 +121,13 @@ object OverlayManager {
         val dark = Prefs(ctx).darkMode
         val th = themeFor(dark)
         val expanded = Prefs(ctx).overlayExpanded
+        // 窗口宽度必须写死为像素值：WindowManager 的 WRAP_CONTENT 会让 MATCH_PARENT 子视图
+        // 按屏幕宽度测量，导致卡片被撑满屏幕。取屏宽的 30%（介于 1/4 与 1/3 之间）。
+        val screenW = ctx.resources.displayMetrics.widthPixels
+        val cardW = (screenW * 0.30f).toInt().coerceIn(dp(ctx, 92), dp(ctx, 140))
 
         val w = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            cardW,
             WindowManager.LayoutParams.WRAP_CONTENT,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -141,7 +145,7 @@ object OverlayManager {
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(dp(ctx, 88), LinearLayout.LayoutParams.WRAP_CONTENT)
+            layoutParams = LinearLayout.LayoutParams(cardW, LinearLayout.LayoutParams.WRAP_CONTENT)
             setPadding(dp(ctx, 6), dp(ctx, 5), dp(ctx, 6), dp(ctx, 5))
             background = GradientDrawable().apply {
                 setColor(th.bg)
@@ -477,9 +481,10 @@ object OverlayManager {
                     val dx = (e.rawX - touchX).toInt()
                     val dy = (e.rawY - touchY).toInt()
                     val dm = ctx.resources.displayMetrics
+                    val winW = if (lp.width > 0) lp.width else OverlayManager.dp(ctx, 100)
                     lp.x = (startX + dx).coerceIn(
-                        -OverlayManager.dp(ctx, 40),
-                        dm.widthPixels - OverlayManager.dp(ctx, 80)
+                        -(winW - OverlayManager.dp(ctx, 24)),
+                        dm.widthPixels - winW
                     )
                     lp.y = (startY + dy).coerceIn(0, dm.heightPixels - OverlayManager.dp(ctx, 80))
                     try {

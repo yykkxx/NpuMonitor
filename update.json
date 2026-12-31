@@ -1,12 +1,12 @@
 {
-  "versionCode": 11,
-  "versionName": "1.4.2",
-  "tag": "v1.4.2",
+  "versionCode": 12,
+  "versionName": "1.4.3",
+  "tag": "v1.4.3",
   "apkUrls": [
-    "https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.2/app-release.apk",
-    "https://gh-proxy.com/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.2/app-release.apk",
-    "https://ghfast.top/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.2/app-release.apk",
-    "https://ghproxy.net/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.2/app-release.apk"
+    "https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.3/app-release.apk",
+    "https://gh-proxy.com/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.3/app-release.apk",
+    "https://ghfast.top/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.3/app-release.apk",
+    "https://ghproxy.net/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.3/app-release.apk"
   ],
-  "notes": "1. 悬浮窗再缩小：宽 88dp（约一半），高度约 3/4，折叠态只剩标题+大数字+迷你曲线。2. 其余功能同 v1.4.1。"
+  "notes": "1. 修复悬浮窗宽度不生效被撑满屏幕的问题：宽度固定为屏宽 30%（约 1/4~1/3）。2. 主界面右上角新增悬浮窗开关，与暗色模式并列。3. 其余同 v1.4.2。"
 }
