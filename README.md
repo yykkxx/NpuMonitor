@@ -1,0 +1,171 @@
+# NPU 监视器（OnePlus 13 / 骁龙 8 Elite）
+
+一个原生 Android 监控 App：用 **Root 或 Shizuku** 读取高通内核暴露的 CDSP/Hexagon NPU 统计节点，在应用内和 **Scene 风格悬浮窗** 中实时显示 NPU 利用率、HMX/HVX/Q6、CDSP 频率，以及 CPU（整机 + 各核心）、GPU 占用与频率、内存、温度等系统占用，并提供多条历史曲线、本应用自身占用曲线与 CSV 导出。
+
+- **默认亮色主题，遵循 Material Design 3**；顶栏开关可切换亮/暗主题，悬浮窗同步换肤。
+- **进入应用自动开始监控**，无需手动点击“开始监控”（仍可手动停止）。
+
+
+- 包名：`com.yykkxx.npumonitor`
+- 版本：`1.1.0`（versionCode 2）
+- 最低系统：Android 8.0（API 26），目标 API 34
+- 技术栈：Kotlin 1.9.22 + Jetpack Compose（Material3）+ 前台服务 + 原生 WindowManager 悬浮窗
+- 依赖权限：Root（`su`）或 Shizuku；悬浮窗权限；通知权限
+
+> **验证边界**：本工程在构建环境内完成 Gradle 编译、APK 签名校验与 JVM 单元测试（`SamplerTest`），**未在真机上运行验证**（构建环境未连接手机）。你提供的 `master_cdsp_stats` 实测脚本已验证该数据源存在，安装后请先点「诊断信息」确认节点与通道输出。
+
+---
+
+## 1. 数据来源与指标
+
+内核驱动 `drivers/soc/qcom/sysmon_subsystem_stats.c` 会创建 debugfs 节点：
+
+```
+<debugfs>/sysmon_subsystem_stats/master_cdsp_stats
+```
+
+App 每次采样只拉起一次 shell，批量读取：
+
+| 指标 | 来源/字段 | 说明 |
+| --- | --- | --- |
+| NPU 利用率 | `HMX utilization in percentage` / `HVX utilization in percentage` | 取两者较大值，已由内核换算为百分比 |
+| HMX / HVX | 同上 | 张量核（矩阵）/ 向量扩展利用率 |
+| Q6 负载 | `Average Q6 load in KCPS` | 标量 DSP 负载 |
+| CDSP 频率 | `Current core clock(KHz)` | 当前核心频率 |
+| HMX 频率 | `HMX Clock(KHz)` | 张量核频率 |
+| HMX 电源 | `HMX Power state` | ON / OFF |
+| LPM 次数 | `LPM stats` 下的 `Count` | 低功耗模式累计进入次数 |
+| CPU | `/proc/stat` 两次差分 | 整机 CPU 占用 |
+| CPU 各核心 | `/proc/stat` 的 `cpu0…cpuN` 行 + `/sys/devices/system/cpu/cpuN/cpufreq/scaling_cur_freq` | 每核心利用率与当前频率 |
+| GPU | `/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage`、`/sys/class/kgsl/kgsl-3d0/gpuclk` | Adreno 占用与频率（节点不存在则显示 —） |
+| 内存 | `/proc/meminfo` | `MemAvailable / MemTotal` |
+| 温度 | `/sys/class/thermal/thermal_zone*`、`/sys/class/power_supply/battery/temp` | SoC 最高温与电池温度 |
+
+debugfs 挂载点从 `/proc/mounts` 中按 `fstype=debugfs` 动态查找（默认回退 `/sys/kernel/debug`），避免个别 ROM 挂载点变化导致读不到。
+
+---
+
+## 2. 功能
+
+### 主界面（Material 3）
+- **NPU 主卡片**：大号利用率百分比、进度条、HMX/HVX/Q6、CDSP 频率、HMX 频率/电源、LPM 次数、当前采样间隔与权限通道。
+- **CPU 各核心**：每个核心的利用率百分比、频率（GHz/MHz）及迷你进度条。
+- **系统占用**：CPU、GPU（含频率）、内存（百分比 + MB）、SoC 温度、电池温度、热区数量。
+- **历史曲线**：
+  1. NPU 利用率曲线（NPU / HMX / HVX）
+  2. Q6 标量负载曲线（KCPS）
+  3. 系统占用曲线（CPU / GPU / 内存）
+  4. 温度曲线（SoC / 电池）
+  5. 本应用占用曲线（监视器自身 CPU%，并显示内存 MB）
+  每条曲线带当前值、峰值、均值、纵轴刻度与填充渐变，最多保留 180 个采样点。
+- **运行信息**：设备、系统版本、debugfs 节点、历史点数、本应用占用、采样间隔。
+- **自动开始**：进入 App 即启动前台监控服务（首次会请求通知权限），无需点击“开始监控”。
+- **监控控制**：开始/停止前台服务；显示/隐藏悬浮窗；采样间隔 0.5s / 1s / 2s / 5s；权限通道 自动 / 仅 Root / 仅 Shizuku。
+- **CSV 导出**：一键把当前历史导出为 UTF-8 BOM 的 CSV（时间、NPU/HMX/HVX/Q6、CDSP/HMX 频率、电源、LPM、整机 CPU、GPU 与 GPU 频率、内存、温度、本应用 CPU/内存，以及 `core0_pct…coreN_pct`、`core0_mhz…coreN_mhz` 动态列）。
+- **备份与恢复**：设置导出为 JSON 文件 / 从文件恢复（`interval_ms`、`backend`、悬浮窗位置与展开状态）。
+- **诊断信息**：一键生成 Root、Shizuku、debugfs 挂载点、节点路径、偏好、原始采样输出的报告；支持复制与系统分享，方便排障与留档。
+
+### 悬浮窗
+- `TYPE_APPLICATION_OVERLAY` 置顶卡片，亮/暗双主题（跟随 App 主题切换自动重建）。
+- 按住顶部标题或大数字区域可拖动，位置持久化。
+- **始终显示 NPU 实时曲线**（NPU / HMX / HVX）；展开后额外显示**系统占用曲线**（CPU/GPU/内存）与**温度曲线**（SoC/电池）。
+- 「收起 / 展开」切换紧凑与详细模式。
+- 「×」关闭悬浮窗（后台监控继续，可在 App 内重新打开）。
+- 显示内容：`NPU%`、HMX/HVX、Q6、CDSP MHz、CPU/GPU/内存、SoC/电池温度；读取异常时显示提示。
+- 监控服务停止时自动隐藏悬浮窗。
+
+### 权限模型（Root 主通道 + Shizuku 备用通道）
+- **Root（默认优先）**：直接 `su -c` 执行采样脚本；支持 Magisk / KernelSU / APatch 识别（依据 `/data/adb/...` 目录）。
+- **Shizuku（备用）**：通过 Shizuku 13.1.5 API 创建远程 `sh` 进程执行同一脚本。Shizuku 若以 **root 身份** 启动，子进程以 root 运行，可读取 debugfs；若以 ADB 身份启动，可能因权限/SELinux 无法读取，此时请改用 Root 通道。
+  - Shizuku 13.1.5 将 `newProcess` 设为 private，App 通过反射调用同库内私有静态方法，不受 Android 隐藏 API 限制。
+- **自动模式**：Root 已授权时走 Root；Root 不可用时回退 Shizuku；两者均不可用时给出明确错误提示。自动探测 Root 只做一次，避免后台每秒弹授权框；授权后请在界面点「检测 Root」刷新缓存。
+- **Shizuku 授权**：点击「授权 Shizuku」触发 `Shizuku.requestPermission(1001)`，结果通过主线程回调刷新界面。
+
+---
+
+## 3. 目录结构
+
+```
+NpuMonitor/
+├── app/
+│   ├── build.gradle.kts
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml
+│       │   ├── java/com/yykkxx/npumonitor/
+│       │   │   ├── NpuApp.kt              # Application + Shizuku 回调注册
+│       │   │   ├── MainActivity.kt        # Compose 主界面、权限/备份/诊断交互
+│       │   │   ├── MonitorService.kt      # 前台服务 + 采样循环 + 通知
+│       │   │   ├── OverlayManager.kt      # 悬浮窗创建/拖动/刷新
+│       │   │   ├── Privilege.kt           # Root / Shizuku 双通道与诊断
+│       │   │   ├── Sampler.kt             # 采样脚本与解析
+│       │   │   ├── Models.kt              # 数据模型
+│       │   │   ├── MonitorRepository.kt   # 全局状态流
+│       │   │   └── Prefs.kt               # 偏好与 JSON 备份
+│       │   └── res/                       # 图标、主题、字符串
+│       └── test/java/.../SamplerTest.kt   # 解析逻辑 JVM 单元测试
+├── keystore/npu-monitor.jks               # 发布签名密钥（密码见下）
+├── build.gradle.kts / settings.gradle.kts / gradle.properties
+└── README.md
+```
+
+---
+
+## 4. 构建
+
+环境要求：
+- JDK 17
+- Android SDK Platform 34、Build-Tools 34.0.0
+- Gradle 8.4、AGP 8.3.1、Kotlin 1.9.22、Compose Compiler 1.5.8
+
+```bash
+export JAVA_HOME=/path/to/jdk17
+export ANDROID_HOME=/path/to/android-sdk
+cd NpuMonitor
+gradle :app:testDebugUnitTest :app:assembleRelease
+```
+
+产物：`app/build/outputs/apk/release/app-release.apk`
+
+当前工作区已构建好：
+- `/workspace/NpuMonitor/app/build/outputs/apk/release/app-release.apk`
+- `/workspace/NpuMonitor-v1.1.0.apk`（发布用副本）
+
+签名（release，自签名）：
+- keystore：`keystore/npu-monitor.jks`，alias `npumonitor`，store/key 密码均为 `npumonitor`
+- 后续升级请保留同一 keystore，否则需先卸载旧版
+
+---
+
+## 5. 首次使用
+
+1. 安装 `app-release.apk`。
+2. 打开 App，点击「检测 Root」，在 Magisk / KernelSU / APatch 弹窗中允许（或启动 Shizuku 后点「授权 Shizuku」）。
+3. 点击「开始监控」，首次会请求通知权限；授权后通知栏出现常驻通知。
+4. 点击「显示悬浮窗」，若未授权会跳转「显示在其他应用上层」页面，授权后返回自动显示。
+5. 打开 Local Dream / MobiInfer 等 NPU 推理应用运行模型，观察 NPU 利用率上升；空闲时回落。
+6. 排障时点「诊断信息 / 权限检测」，可复制或分享完整报告；设置可用「备份设置 / 恢复设置」导出导入 JSON。
+
+---
+
+## 6. 故障排除
+
+| 现象 | 可能原因 | 处理 |
+| --- | --- | --- |
+| 一直显示「—」并提示未读到节点 | su 未授权 / 当前通道无权限 / debugfs 未挂载 | 点「检测 Root」重试；用诊断报告确认 `debugfs 挂载点` 与节点路径 |
+| Root 检测超时 | 授权弹窗未在 7 秒内确认 | 重新点「检测 Root」并在弹窗中点允许 |
+| Shizuku 通道读取失败 | Shizuku 以 ADB 身份启动，非 root | 用 root 启动 Shizuku，或改用 Root 通道 |
+| 悬浮窗不显示 | 未授予 `SYSTEM_ALERT_WINDOW` | 点「显示悬浮窗」跳转授权后返回 |
+| 通知栏没有常驻通知 | Android 13+ 未授予通知权限 | 系统设置中为「NPU 监视器」开启通知 |
+| 节点存在但解析失败 | sysmon 模块未加载或内核特性缺失 | 诊断报告会附带原始 `master_cdsp_stats` 输出，可据此判断 |
+| CPU/GPU/温度显示 — | 对应 sysfs 节点在该 ROM 上不可读 | 不影响 NPU 主指标；可在诊断报告中确认 |
+
+---
+
+## 7. 已知限制
+
+- NPU 利用率依赖内核 `CONFIG_QCOM_SYSMON_SUBSYSTEM_STATS` 模块与 `sysmon_subsystem_stats` debugfs 节点；若 ROM 未加载该模块，App 会显示明确错误而非伪造数据。
+- 采样通过每次启动一个 `su` / Shizuku 进程批量读多个文件实现（约 0.5–5 秒一次），极低采样间隔下会有一定进程开销。
+- 悬浮窗为经典 View 实现（非 Compose），以保证在 Service 中稳定更新与拖动。
+- 进入 App 自动开始监控，但未实现系统开机自启（重启后需打开一次 App）。
+- 本次构建未在真机实测；如真机出现解析或权限差异，请把「诊断信息」内容反馈后调整。
