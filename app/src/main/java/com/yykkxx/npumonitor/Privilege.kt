@@ -213,6 +213,9 @@ object Privilege {
         }
     }
 
+    /** 供守护采样进程使用：通过 Shizuku/Sui 创建常驻远程 shell 进程。 */
+    fun launchShizukuProcess(cmd: String): Process? = newShizukuProcess(cmd)
+
     private fun newShizukuProcess(cmd: String): Process? {
         return try {
             newProcessMethod?.invoke(null, arrayOf("sh", "-c", cmd), null, null) as? Process
@@ -360,7 +363,7 @@ object Privilege {
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date())
         sb.appendLine("===== NPU 监视器诊断报告 =====")
         sb.appendLine("时间: $time")
-        sb.appendLine("应用: ${context.packageName} v1.3.0")
+        sb.appendLine("应用: ${context.packageName} v1.3.1")
         sb.appendLine("机型: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         sb.appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
         sb.appendLine("root 检测: ${rootCache.get()?.let { "已授权=${it.granted}, 管理器=${it.manager}, su=${it.suPath}, SELinux=${it.selinux}, Sui模块=${it.suiModule}" } ?: "尚未检测"}")

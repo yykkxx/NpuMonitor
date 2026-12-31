@@ -9,7 +9,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
@@ -22,16 +24,37 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import java.util.Locale
 
 /**
- * 前台监控服务：循环执行采样脚本，写入 Repository，并刷新通知与悬浮窗。
+ * 前台监控服务：
+ *  - 优先使用「守护采样进程」：只启动一次 su / Shizuku/Sui 远程 shell，在设备端循环
+ *    采样并推送数据块，App 持续读取 stdout，避免每次采样拉起新进程；
+ *  - 守护进程连续失败（未授权 / SELinux / 通道异常）时自动回退为逐次采样；
+ *  - 支持固定采样间隔与动态采样率（动态模式下守护进程固定 0.2s 采样，App 端按
+ *    目标间隔筛选提交）。
  */
 class MonitorService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var job: Job? = null
     private lateinit var prefs: Prefs
+
+    // ---------------- 守护采样进程状态 ----------------
+    private var session: ShellSession? = null
+    @Volatile private var sessionBackend: String? = null
+    @Volatile private var sessionIntervalSec: String? = null
+    private var sessionAttempts = 0
+    @Volatile private var lastFailBackend: String? = null
+    @Volatile private var persistentDisabled = false
+    @Volatile private var persistentDisabledAt = 0L
+
+    // ---------------- 提交节流 / 动态采样 ----------------
+    private var lastCommitElapsed = 0L
+    private var lastCommitUtil: Int? = null
+    private var lastCommitQ6: Int? = null
+    private var lastNotifElapsed = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -61,7 +84,7 @@ class MonitorService : Service() {
         }
 
         if (job?.isActive != true) {
-            startLoop()
+            job = scope.launch { monitorLoop() }
         }
         return START_NOT_STICKY
     }
@@ -100,7 +123,15 @@ class MonitorService : Service() {
             }
             st.sys.cpuPct?.let { append(" · CPU ").append(String.format("%.0f%%", it)) }
             st.sys.socTempC?.let { append(" · ").append(String.format("%.0f°C", it)) }
-            st.backend?.let { append(" · ").append(if (it == "root") "Root" else "Shizuku") }
+            st.backend?.let {
+                append(" · ").append(
+                    when (it) {
+                        "root" -> "Root"
+                        "shizuku" -> "Shizuku/Sui"
+                        else -> it
+                    }
+                )
+            }
         }
     }
 
@@ -121,7 +152,6 @@ class MonitorService : Service() {
                 startForeground(NOTIFY_ID, notification)
             }
         } catch (_: Throwable) {
-            // 个别 ROM 对 FGS 类型校验异常时，退回普通前台通知
             try {
                 startForeground(NOTIFY_ID, notification)
             } catch (_: Throwable) {
@@ -129,53 +159,218 @@ class MonitorService : Service() {
         }
     }
 
-    private fun startLoop() {
-        job = scope.launch {
-            var prevUtil: Int? = null
-            var prevQ6: Int? = null
-            while (isActive) {
-                val begin = SystemClock.elapsedRealtime()
-                var curUtil: Int? = null
-                var curQ6: Int? = null
-                try {
-                    val script = Sampler.buildScript()
-                    val res = Privilege.run(script, prefs.backend)
-                    if (res.ok) {
-                        val parsed = Sampler.parse(res.stdout)
-                        val (appCpu, appMem) = OwnUsage.sample()
-                        curUtil = parsed.npu.utilPct
-                        curQ6 = parsed.npu.q6Kcps
-                        MonitorRepository.onSample(
-                            res.backend,
-                            parsed.copy(appCpuPct = appCpu, appMemMb = appMem)
-                        )
-                    } else {
-                        MonitorRepository.onError(null, res.error ?: "读取失败")
-                    }
-                } catch (t: Throwable) {
-                    MonitorRepository.onError(null, "采样异常：${t.message ?: t.javaClass.simpleName}")
-                }
-
-                withContext(Dispatchers.Main) {
-                    val st = MonitorRepository.state.value
-                    OverlayManager.update(st)
-                    updateNotification(st)
-                }
-
-                val elapsed = SystemClock.elapsedRealtime() - begin
-                val requested = prefs.intervalMs
-                val target = if (requested <= 0L) {
-                    dynamicIntervalMs(prevUtil, curUtil, prevQ6, curQ6)
+    // ------------------------------------------------------------------
+    // 主循环：守护进程优先，失败回退逐次采样
+    // ------------------------------------------------------------------
+    private suspend fun monitorLoop() {
+        while (scope.isActive) {
+            if (persistentDisabled) {
+                val now = SystemClock.elapsedRealtime()
+                if (now - persistentDisabledAt > DAEMON_RETRY_AFTER_MS) {
+                    // 定期重试守护进程
+                    persistentDisabled = false
+                    sessionAttempts = 0
                 } else {
-                    requested
+                    oneShotCycle()
+                    continue
                 }
-                MonitorRepository.setCurrentInterval(target)
-                prevUtil = curUtil
-                prevQ6 = curQ6
-                val waitMs = (target - elapsed).coerceAtLeast(60L)
-                delay(waitMs)
+            }
+            ensureSession()
+            delay(1000)
+            checkSessionHealth()
+        }
+    }
+
+    private fun resolveSessionBackend(): String {
+        return when (prefs.backend) {
+            "root" -> "root"
+            "shizuku" -> "shizuku"
+            else -> {
+                val lastFail = lastFailBackend
+                if (lastFail != null) {
+                    // 自动模式：失败后切换通道重试
+                    if (lastFail == "root") "shizuku" else "root"
+                } else {
+                    val cached = Privilege.cachedRoot()
+                    if (cached?.granted == true) "root"
+                    else if (Privilege.hasShizukuPermission()) "shizuku"
+                    else "root"
+                }
             }
         }
+    }
+
+    private fun formatIntervalSec(ms: Long): String {
+        val v = ms / 1000.0
+        return if (v >= 1.0 && v == kotlin.math.floor(v)) {
+            v.toInt().toString()
+        } else {
+            String.format(Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
+        }
+    }
+
+    /** 确保守护采样进程与当前通道 / 采样间隔匹配；不匹配则重建。 */
+    private suspend fun ensureSession() {
+        val wantBackend = resolveSessionBackend()
+        val wantIntervalMs = if (prefs.intervalMs <= 0L) 200L else prefs.intervalMs
+        val wantIntervalSec = formatIntervalSec(wantIntervalMs)
+
+        val s = session
+        if (s != null && s.isRunning &&
+            sessionBackend == wantBackend &&
+            sessionIntervalSec == wantIntervalSec
+        ) {
+            return
+        }
+
+        stopSession()
+        val script = Sampler.buildLoopScript(wantIntervalSec)
+        val newSession = ShellSession(
+            onBlock = { block -> handleDaemonBlock(block, wantBackend) },
+            onEvent = { event, msg ->
+                when (event) {
+                    ShellSession.Event.STARTED -> Unit
+                    ShellSession.Event.EXITED, ShellSession.Event.ERROR -> {
+                        scope.launch { handleSessionFailure() }
+                    }
+                }
+                msg?.let { android.util.Log.w("NpuMonitor", "daemon: $it") }
+            }
+        )
+        val ok = newSession.start(wantBackend, script)
+        if (!ok) {
+            handleSessionFailure()
+            return
+        }
+        session = newSession
+        sessionBackend = wantBackend
+        sessionIntervalSec = wantIntervalSec
+    }
+
+    private fun checkSessionHealth() {
+        val s = session ?: return
+        val now = System.currentTimeMillis()
+        val stale = when {
+            !s.isRunning -> true
+            s.lastOutputAt == 0L && now - s.startedAt > DAEMON_FIRST_OUTPUT_TIMEOUT_MS -> true
+            s.lastOutputAt > 0 && now - s.lastOutputAt > DAEMON_STALE_TIMEOUT_MS -> true
+            else -> false
+        }
+        if (stale) {
+            scope.launch { handleSessionFailure() }
+        }
+    }
+
+    private suspend fun handleSessionFailure() {
+        stopSession()
+        sessionAttempts++
+        if (sessionAttempts >= DAEMON_MAX_ATTEMPTS) {
+            persistentDisabled = true
+            persistentDisabledAt = SystemClock.elapsedRealtime()
+            MonitorRepository.onError(
+                null,
+                "守护采样进程连续失败，已回退逐次采样模式（约 1 分钟后自动重试守护进程）"
+            )
+        }
+        // 下一轮 ensureSession 会按 lastFailBackend 切换通道后重建
+    }
+
+    private fun stopSession() {
+        session?.stop()
+        session = null
+        sessionBackend = null
+        sessionIntervalSec = null
+    }
+
+    /** 守护进程输出一个完整采样块（在读取线程上调用）。 */
+    private fun handleDaemonBlock(block: String, backend: String) {
+        try {
+            val sample = Sampler.parse(block)
+            val now = SystemClock.elapsedRealtime()
+            val requested = prefs.intervalMs
+            val target = if (requested <= 0L) {
+                dynamicIntervalMs(lastCommitUtil, sample.npu.utilPct, lastCommitQ6, sample.npu.q6Kcps)
+            } else {
+                requested
+            }
+            // 动态模式下守护进程以 0.2s 采样，这里按目标间隔筛选提交
+            val due = lastCommitElapsed == 0L || now - lastCommitElapsed >= target - 60
+            if (!due) return
+
+            val (appCpu, appMem) = OwnUsage.sample()
+            MonitorRepository.onSample(
+                backend,
+                sample.copy(appCpuPct = appCpu, appMemMb = appMem)
+            )
+            MonitorRepository.setCurrentInterval(target)
+            lastCommitElapsed = now
+            lastCommitUtil = sample.npu.utilPct
+            lastCommitQ6 = sample.npu.q6Kcps
+            sessionAttempts = 0
+            lastFailBackend = null
+
+            mainHandler.post {
+                val st = MonitorRepository.state.value
+                OverlayManager.update(st)
+                if (now - lastNotifElapsed >= NOTIFICATION_THROTTLE_MS) {
+                    lastNotifElapsed = now
+                    updateNotification(st)
+                }
+            }
+        } catch (t: Throwable) {
+            MonitorRepository.onError(null, "解析异常：${t.message ?: t.javaClass.simpleName}")
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 回退路径：逐次采样（每次拉起一个 su / Shizuku 进程）
+    // ------------------------------------------------------------------
+    private suspend fun oneShotCycle() {
+        val begin = SystemClock.elapsedRealtime()
+        var curUtil: Int? = null
+        var curQ6: Int? = null
+        try {
+            val script = Sampler.buildScript()
+            val res = Privilege.run(script, prefs.backend)
+            if (res.ok) {
+                val parsed = Sampler.parse(res.stdout)
+                val (appCpu, appMem) = OwnUsage.sample()
+                curUtil = parsed.npu.utilPct
+                curQ6 = parsed.npu.q6Kcps
+                MonitorRepository.onSample(
+                    res.backend,
+                    parsed.copy(appCpuPct = appCpu, appMemMb = appMem)
+                )
+            } else {
+                MonitorRepository.onError(null, res.error ?: "读取失败")
+            }
+        } catch (t: Throwable) {
+            MonitorRepository.onError(null, "采样异常：${t.message ?: t.javaClass.simpleName}")
+        }
+
+        mainHandler.post {
+            val st = MonitorRepository.state.value
+            OverlayManager.update(st)
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastNotifElapsed >= NOTIFICATION_THROTTLE_MS) {
+                lastNotifElapsed = now
+                updateNotification(st)
+            }
+        }
+
+        val elapsed = SystemClock.elapsedRealtime() - begin
+        val requested = prefs.intervalMs
+        val target = if (requested <= 0L) {
+            dynamicIntervalMs(lastCommitUtil, curUtil, lastCommitQ6, curQ6)
+        } else {
+            requested
+        }
+        MonitorRepository.setCurrentInterval(target)
+        lastCommitElapsed = SystemClock.elapsedRealtime()
+        lastCommitUtil = curUtil
+        lastCommitQ6 = curQ6
+        val waitMs = (target - elapsed).coerceAtLeast(60L)
+        delay(waitMs)
     }
 
     /**
@@ -262,6 +457,7 @@ class MonitorService : Service() {
     override fun onDestroy() {
         job?.cancel()
         scope.cancel()
+        stopSession()
         OverlayManager.hide(this)
         MonitorRepository.setRunning(false)
         try {
@@ -279,5 +475,16 @@ class MonitorService : Service() {
         const val ACTION_TOGGLE_OVERLAY = "com.yykkxx.npumonitor.action.TOGGLE_OVERLAY"
         private const val CHANNEL_ID = "npu_monitor"
         private const val NOTIFY_ID = 1001
+
+        /** 守护进程启动后多久没有输出视为失败。 */
+        private const val DAEMON_FIRST_OUTPUT_TIMEOUT_MS = 9_000L
+        /** 守护进程运行中多久没有输出视为卡死。 */
+        private const val DAEMON_STALE_TIMEOUT_MS = 7_000L
+        /** 守护进程连续失败多少次后回退逐次采样。 */
+        private const val DAEMON_MAX_ATTEMPTS = 3
+        /** 回退逐次采样多久后重试守护进程。 */
+        private const val DAEMON_RETRY_AFTER_MS = 60_000L
+        /** 通知刷新节流。 */
+        private const val NOTIFICATION_THROTTLE_MS = 1_000L
     }
 }

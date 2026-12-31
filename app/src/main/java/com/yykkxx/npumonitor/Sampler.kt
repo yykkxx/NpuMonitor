@@ -59,8 +59,8 @@ object Sampler {
 
     private fun shQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 
-    /** 一次 shell 调用批量读取所有指标（只启动一次 su / Shizuku 进程）。 */
-    fun buildScript(): String {
+    /** 单次采样脚本主体（debugfs 段）。 */
+    private fun sampleBody(): String {
         val debugfs = findDebugfs()
         val npuPath = shQuote("$debugfs/sysmon_subsystem_stats/master_cdsp_stats")
         return """
@@ -90,6 +90,25 @@ object Sampler {
               fi
             done 2>/dev/null
             echo '@@END@@'
+        """.trimIndent()
+    }
+
+    /** 一次 shell 调用批量读取所有指标（逐次采样模式的回退路径）。 */
+    fun buildScript(): String = sampleBody()
+
+    /**
+     * 常驻读取脚本：只启动一次 su / Shizuku/Sui 远程 shell，
+     * 由它在设备端循环采样并推送数据块，App 持续读取 stdout。
+     */
+    fun buildLoopScript(intervalSec: String): String {
+        val body = sampleBody()
+        return """
+            while true; do
+              echo '@@BEGIN@@'
+$body
+              echo '@@SAMPLE_END@@'
+              sleep '$intervalSec'
+            done
         """.trimIndent()
     }
 
