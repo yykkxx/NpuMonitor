@@ -1,4 +1,4 @@
-## NPU 监视器 v1.1.1
+## NPU 监视器 v1.1.2
 
 ### 新增
 - 默认采用 Material Design 3 亮色主题，顶栏开关支持亮 / 暗切换，悬浮窗同步换肤。
@@ -12,7 +12,8 @@
 - 新增本应用自身 CPU / 内存占用统计。
 
 ### 修复与优化
+- 修复无历史数据时曲线图提前 return 导致 Compose SlotTable 越界崩溃（`ArrayIndexOutOfBoundsException: length=0; index=-5`）。
 - debugfs 挂载点自动探测，适配非 `/sys/kernel/debug` 的 ROM。
 - 历史窗口 180 点；所有图表显示当前值、峰值、均值。
-- 版本号 1.1.1（versionCode 3），包名 `com.yykkxx.npumonitor`。
+- 版本号 1.1.2（versionCode 4），包名 `com.yykkxx.npumonitor`。
 - 仓库内置发布签名密钥 `keystore/npu-monitor.jks`（alias/storepass/keypass 均为 `npumonitor`），保证后续版本可覆盖安装。

@@ -2,6 +2,7 @@ package com.yykkxx.npumonitor
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +45,9 @@ data class ChartSeries(
 /**
  * Material 3 风格的曲线图卡片：
  * 标题、说明、每条曲线的 当前/峰值/均值，以及折线图。
+ *
+ * 注意：Compose 中禁止在可组合 lambda 内使用提前 return（会破坏 SlotTable 分组），
+ * 因此“无数据”与“有数据”两种情况用 if/else 完整包裹。
  */
 @Composable
 fun LineChartCard(
@@ -116,184 +121,176 @@ fun LineChartCard(
                         fontSize = 12.sp
                     )
                 }
-                return@Column
-            }
-
-            // 图例 + 统计
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                series.forEach { s ->
-                    val vals = s.values.filterNotNull()
-                    val current = s.values.lastOrNull { it != null }
-                    val peak = vals.maxOrNull()
-                    val avg = if (vals.isEmpty()) null else vals.average().toFloat()
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .width(8.dp)
-                                    .height(8.dp)
-                                    .then(
-                                        Modifier.padding(0.dp)
-                                    )
-                            ) {
-                                Canvas(Modifier.fillMaxWidth().height(8.dp)) {
-                                    drawCircle(color = s.color, radius = size.minDimension / 2f)
-                                }
+            } else {
+                // ---------- 图例 + 统计 ----------
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    series.forEach { s ->
+                        val vals = s.values.filterNotNull()
+                        val current = s.values.lastOrNull { it != null }
+                        val peak = vals.maxOrNull()
+                        val avg = if (vals.isEmpty()) null else vals.average().toFloat()
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .background(s.color, CircleShape)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    s.label,
+                                    color = cs.onSurfaceVariant,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
-                            Spacer(Modifier.width(4.dp))
+                            Spacer(Modifier.height(2.dp))
                             Text(
-                                s.label,
+                                fmt(current),
+                                color = cs.onSurface,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Text(
+                                "峰 ${fmt(peak)} · 均 ${fmt(avg)}",
                                 color = cs.onSurfaceVariant,
-                                fontSize = 10.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                                fontSize = 9.sp,
+                                maxLines = 1
                             )
                         }
-                        Spacer(Modifier.height(2.dp))
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // ---------- 图表主体 ----------
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(150.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.width(36.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Text(fmt(yMax), color = cs.onSurfaceVariant, fontSize = 9.sp, maxLines = 1)
                         Text(
-                            fmt(current),
-                            color = cs.onSurface,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                        Text(
-                            "峰 ${fmt(peak)} · 均 ${fmt(avg)}",
+                            fmt((yMax + yMin) / 2f),
                             color = cs.onSurfaceVariant,
                             fontSize = 9.sp,
                             maxLines = 1
                         )
+                        Text(fmt(yMin), color = cs.onSurfaceVariant, fontSize = 9.sp, maxLines = 1)
                     }
-                }
-            }
+                    Spacer(Modifier.width(6.dp))
+                    Canvas(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(140.dp)
+                    ) {
+                        val grid = cs.outlineVariant.copy(alpha = 0.55f)
+                        val gridSoft = cs.outlineVariant.copy(alpha = 0.28f)
+                        for (i in 0..4) {
+                            val y = size.height * i / 4f
+                            drawLine(
+                                color = grid,
+                                start = Offset(0f, y),
+                                end = Offset(size.width, y),
+                                strokeWidth = 1f
+                            )
+                        }
+                        for (i in 0..4) {
+                            val x = size.width * i / 4f
+                            drawLine(
+                                color = gridSoft,
+                                start = Offset(x, 0f),
+                                end = Offset(x, size.height),
+                                strokeWidth = 1f
+                            )
+                        }
 
-            Spacer(Modifier.height(10.dp))
+                        val range = (yMax - yMin).coerceAtLeast(1f)
+                        val n = series.maxOfOrNull { it.values.size }?.coerceAtLeast(1) ?: 1
 
-            // 图表主体
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(150.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier.width(36.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    horizontalAlignment = Alignment.End
-                ) {
-                    Text(fmt(yMax), color = cs.onSurfaceVariant, fontSize = 9.sp, maxLines = 1)
-                    Text(
-                        fmt((yMax + yMin) / 2f),
-                        color = cs.onSurfaceVariant,
-                        fontSize = 9.sp,
-                        maxLines = 1
-                    )
-                    Text(fmt(yMin), color = cs.onSurfaceVariant, fontSize = 9.sp, maxLines = 1)
-                }
-                Spacer(Modifier.width(6.dp))
-                Canvas(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(140.dp)
-                ) {
-                    val grid = cs.outlineVariant.copy(alpha = 0.55f)
-                    val gridSoft = cs.outlineVariant.copy(alpha = 0.28f)
-                    // 横向网格（5 条）
-                    for (i in 0..4) {
-                        val y = size.height * i / 4f
-                        drawLine(
-                            color = grid,
-                            start = Offset(0f, y),
-                            end = Offset(size.width, y),
-                            strokeWidth = 1f
-                        )
-                    }
-                    // 纵向网格（5 条）
-                    for (i in 0..4) {
-                        val x = size.width * i / 4f
-                        drawLine(
-                            color = gridSoft,
-                            start = Offset(x, 0f),
-                            end = Offset(x, size.height),
-                            strokeWidth = 1f
-                        )
-                    }
-
-                    val range = (yMax - yMin).coerceAtLeast(1f)
-                    val n = series.maxOfOrNull { it.values.size }?.coerceAtLeast(1) ?: 1
-
-                    series.forEachIndexed { index, s ->
-                        val values = s.values
-                        if (values.isEmpty()) return@forEachIndexed
-                        val linePath = Path()
-                        val fillPath = Path()
-                        var started = false
-                        var firstX = 0f
-                        var lastX = 0f
-                        var lastY = 0f
-                        for (i in values.indices) {
-                            val v = values[i] ?: continue
-                            val x = if (n <= 1) size.width / 2f else size.width * i / (n - 1).toFloat()
-                            val ratio = ((v - yMin) / range).coerceIn(0f, 1f)
-                            val y = size.height - ratio * size.height
-                            if (!started) {
-                                linePath.moveTo(x, y)
-                                fillPath.moveTo(x, y)
-                                firstX = x
-                                started = true
-                            } else {
-                                linePath.lineTo(x, y)
-                                fillPath.lineTo(x, y)
+                        series.forEachIndexed { index, s ->
+                            val values = s.values
+                            if (values.isNotEmpty()) {
+                                val linePath = Path()
+                                val fillPath = Path()
+                                var started = false
+                                var firstX = 0f
+                                var lastX = 0f
+                                var lastY = 0f
+                                for (i in values.indices) {
+                                    val v = values[i]
+                                    if (v != null) {
+                                        val x = if (n <= 1) size.width / 2f else size.width * i / (n - 1).toFloat()
+                                        val ratio = ((v - yMin) / range).coerceIn(0f, 1f)
+                                        val y = size.height - ratio * size.height
+                                        if (!started) {
+                                            linePath.moveTo(x, y)
+                                            fillPath.moveTo(x, y)
+                                            firstX = x
+                                            started = true
+                                        } else {
+                                            linePath.lineTo(x, y)
+                                            fillPath.lineTo(x, y)
+                                        }
+                                        lastX = x
+                                        lastY = y
+                                    }
+                                }
+                                if (started) {
+                                    if (primaryFill && index == 0) {
+                                        fillPath.lineTo(lastX, size.height)
+                                        fillPath.lineTo(firstX, size.height)
+                                        fillPath.close()
+                                        drawPath(
+                                            path = fillPath,
+                                            brush = Brush.verticalGradient(
+                                                colors = listOf(
+                                                    s.color.copy(alpha = 0.24f),
+                                                    s.color.copy(alpha = 0.02f)
+                                                ),
+                                                startY = 0f,
+                                                endY = size.height
+                                            )
+                                        )
+                                    }
+                                    drawPath(
+                                        path = linePath,
+                                        color = s.color,
+                                        style = Stroke(
+                                            width = (if (index == 0) 2.2f else 1.5f).dp.toPx(),
+                                            cap = StrokeCap.Round,
+                                            join = StrokeJoin.Round
+                                        )
+                                    )
+                                    drawCircle(
+                                        color = s.color,
+                                        radius = 2.6.dp.toPx(),
+                                        center = Offset(lastX, lastY)
+                                    )
+                                }
                             }
-                            lastX = x
-                            lastY = y
                         }
-                        if (!started) return@forEachIndexed
-
-                        if (primaryFill && index == 0) {
-                            fillPath.lineTo(lastX, size.height)
-                            fillPath.lineTo(firstX, size.height)
-                            fillPath.close()
-                            drawPath(
-                                path = fillPath,
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        s.color.copy(alpha = 0.24f),
-                                        s.color.copy(alpha = 0.02f)
-                                    ),
-                                    startY = 0f,
-                                    endY = size.height
-                                )
-                            )
-                        }
-
-                        drawPath(
-                            path = linePath,
-                            color = s.color,
-                            style = Stroke(
-                                width = (if (index == 0) 2.2f else 1.5f).dp.toPx(),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round
-                            )
-                        )
-                        drawCircle(
-                            color = s.color,
-                            radius = 2.6.dp.toPx(),
-                            center = Offset(lastX, lastY)
-                        )
                     }
                 }
-            }
 
-            Row(Modifier.fillMaxWidth()) {
-                Spacer(Modifier.width(42.dp))
-                Text("最早", color = cs.onSurfaceVariant, fontSize = 9.sp)
-                Spacer(Modifier.weight(1f))
-                Text("现在", color = cs.onSurfaceVariant, fontSize = 9.sp)
+                Row(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.width(42.dp))
+                    Text("最早", color = cs.onSurfaceVariant, fontSize = 9.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text("现在", color = cs.onSurfaceVariant, fontSize = 9.sp)
+                }
             }
         }
     }

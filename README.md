@@ -7,7 +7,7 @@
 
 
 - 包名：`com.yykkxx.npumonitor`
-- 版本：`1.1.1`（versionCode 3）
+- 版本：`1.1.2`（versionCode 4）
 - 最低系统：Android 8.0（API 26），目标 API 34
 - 技术栈：Kotlin 1.9.22 + Jetpack Compose（Material3）+ 前台服务 + 原生 WindowManager 悬浮窗
 - 依赖权限：Root（`su`）或 Shizuku；悬浮窗权限；通知权限
@@ -130,7 +130,7 @@ gradle :app:testDebugUnitTest :app:assembleRelease
 
 当前工作区已构建好：
 - `/workspace/NpuMonitor/app/build/outputs/apk/release/app-release.apk`
-- `/workspace/NpuMonitor-v1.1.1.apk`（发布用副本）
+- `/workspace/NpuMonitor-v1.1.2.apk`（发布用副本）
 
 签名（release，自签名）：
 - keystore：`keystore/npu-monitor.jks`，alias `npumonitor`，store/key 密码均为 `npumonitor`
