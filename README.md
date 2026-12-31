@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="icon_src/npu_icon.png" width="220" alt="NPU 监视器应用图标" />
+</p>
+
 # NPU 监视器（OnePlus 13 / 骁龙 8 Elite）
 
 一个原生 Android 监控 App：用 **Root 或 Shizuku** 读取高通内核暴露的 CDSP/Hexagon NPU 统计节点，在应用内和 **Scene 风格悬浮窗** 中实时显示 NPU 利用率、HMX/HVX/Q6、CDSP 频率，以及 CPU（整机 + 各核心）、GPU 占用与频率、内存、温度等系统占用，并提供多条历史曲线、本应用自身占用曲线与 CSV 导出。
