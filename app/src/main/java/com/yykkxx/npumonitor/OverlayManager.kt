@@ -367,9 +367,14 @@ object OverlayManager {
         sparkTemp = null
     }
 
+    private var lastUpdateAt = 0L
+
     fun update(state: MonitorState) {
         main.post {
             val c = card ?: return@post
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastUpdateAt < 250L) return@post
+            lastUpdateAt = now
             val ctx = c.context
             val th = themeFor(Prefs(ctx).darkMode)
             val npu = state.npu

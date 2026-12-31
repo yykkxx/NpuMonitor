@@ -10,6 +10,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -18,6 +20,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,9 +44,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -67,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -153,6 +161,17 @@ private val DarkColors = darkColorScheme(
     onErrorContainer = Color(0xFFFFDAD6)
 )
 
+private data class UpdateUiState(
+    val checking: Boolean = false,
+    val downloading: Boolean = false,
+    val available: Boolean = false,
+    val info: UpdateChecker.UpdateInfo? = null,
+    val progress: Float? = null,
+    val status: String = "",
+    val latest: String? = null,
+    val file: java.io.File? = null
+)
+
 private fun startMonitorService(ctx: Context) {
     val i = Intent(ctx, MonitorService::class.java).setAction(MonitorService.ACTION_START)
     ContextCompat.startForegroundService(ctx, i)
@@ -182,6 +201,7 @@ private fun SystemBarsEffect(darkMode: Boolean) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MonitorApp() {
     val ctx = LocalContext.current
@@ -200,6 +220,11 @@ private fun MonitorApp() {
     var showDiag by remember { mutableStateOf(false) }
     var pendingOverlay by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(0) }
+
+    val currentVersion = remember { UpdateChecker.currentVersion(ctx) }
+    var updateUi by remember { mutableStateOf(UpdateUiState()) }
+    var updateAutoTriggered by remember { mutableStateOf(false) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -337,6 +362,81 @@ private fun MonitorApp() {
         }
     }
 
+    fun downloadUpdate(info: UpdateChecker.UpdateInfo, auto: Boolean) {
+        if (updateUi.downloading) return
+        updateUi = updateUi.copy(downloading = true, progress = 0f, status = "正在下载 v${info.versionName}…")
+        scope.launch {
+            val res = UpdateChecker.download(ctx, info) { d, t ->
+                mainHandler.post {
+                    val p = if (t > 0L) (d.toFloat() / t.toFloat()).coerceIn(0f, 1f) else null
+                    updateUi = updateUi.copy(progress = p)
+                }
+            }
+            if (res.success && res.file != null) {
+                updateUi = updateUi.copy(
+                    downloading = false,
+                    progress = 1f,
+                    file = res.file,
+                    status = "下载完成并通过签名校验（v${info.versionName}）"
+                )
+                if (auto) {
+                    val r = UpdateChecker.install(ctx, res.file)
+                    updateUi = updateUi.copy(
+                        status = when (r) {
+                            "started" -> "已下载并调起系统安装器（v${info.versionName}）"
+                            "need_permission" -> "已下载 v${info.versionName}，请允许「安装未知应用」后点击“安装更新”"
+                            else -> "已下载 v${info.versionName}：$r"
+                        }
+                    )
+                }
+            } else {
+                updateUi = updateUi.copy(
+                    downloading = false,
+                    progress = null,
+                    status = res.error ?: "下载失败"
+                )
+            }
+        }
+    }
+
+    fun checkUpdate(auto: Boolean) {
+        if (updateUi.checking || updateUi.downloading) return
+        updateUi = updateUi.copy(
+            checking = true,
+            status = if (auto) "自动检查更新中…" else "正在检查更新…"
+        )
+        scope.launch {
+            when (val r = UpdateChecker.check(ctx)) {
+                is UpdateChecker.CheckResult.Available -> {
+                    updateUi = updateUi.copy(
+                        checking = false,
+                        available = true,
+                        info = r.info,
+                        latest = r.info.versionName,
+                        status = "发现新版本 v${r.info.versionName}"
+                    )
+                    downloadUpdate(r.info, auto)
+                }
+                is UpdateChecker.CheckResult.Latest -> {
+                    updateUi = updateUi.copy(
+                        checking = false,
+                        available = false,
+                        info = null,
+                        file = null,
+                        latest = r.versionName,
+                        status = "已是最新版本 v${r.versionName}"
+                    )
+                }
+                is UpdateChecker.CheckResult.Failed -> {
+                    updateUi = updateUi.copy(
+                        checking = false,
+                        status = "检查失败：${r.message}"
+                    )
+                }
+            }
+        }
+    }
+
     // 进入应用：自动开始监控 + 自动检测 Root 与 Shizuku/Sui 状态
     var notifAsked by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -361,6 +461,15 @@ private fun MonitorApp() {
         } finally {
             rootBusy = false
             shizukuText = Privilege.shizukuSummary(ctx)
+        }
+    }
+
+    // 打开应用自动检查更新（GitHub + 镜像）；发现新版本自动下载并校验签名
+    LaunchedEffect(Unit) {
+        if (!updateAutoTriggered) {
+            updateAutoTriggered = true
+            kotlinx.coroutines.delay(1500)
+            checkUpdate(true)
         }
     }
 
@@ -475,11 +584,12 @@ private fun MonitorApp() {
                     Spacer(Modifier.height(8.dp))
 
                     // ---------- 紧凑 NPU 卡片 ----------
-                    Card(
+                    ElevatedCard(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(containerColor = cs.surface),
-                        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.6f))
+                        shape = MaterialTheme.shapes.extraLarge,
+                        colors = CardDefaults.elevatedCardColors(
+                            containerColor = cs.surfaceContainerLow
+                        )
                     ) {
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                             Row(verticalAlignment = Alignment.Bottom) {
@@ -581,6 +691,34 @@ private fun MonitorApp() {
                                 )
                             }
                         }
+                    }
+                }
+
+                val bannerInfo = updateUi.info
+                if (updateUi.available && bannerInfo != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .background(cs.primaryContainer, RoundedCornerShape(12.dp))
+                            .clickable { tab = 2 }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            when {
+                                updateUi.downloading -> "正在下载新版本 v${bannerInfo.versionName}…"
+                                updateUi.file != null -> "新版本 v${bannerInfo.versionName} 已下载 · 点击安装"
+                                else -> "发现新版本 v${bannerInfo.versionName} · 点击查看"
+                            },
+                            color = cs.onPrimaryContainer,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text("去更新 ›", color = cs.onPrimaryContainer, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -843,6 +981,93 @@ private fun MonitorApp() {
                         )
                     } else {
                         // ---------------- 控制 ----------------
+                        SectionCard(title = "应用更新", subtitle = "当前 v$currentVersion") {
+                            Text(
+                                updateUi.status.ifEmpty { "启动时自动检查 GitHub 与镜像源；发现新版本会自动下载并校验签名。" },
+                                color = cs.onSurfaceVariant,
+                                fontSize = 11.sp
+                            )
+                            if (updateUi.progress != null) {
+                                Spacer(Modifier.height(6.dp))
+                                LinearProgressIndicator(
+                                    progress = { (updateUi.progress ?: 0f).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = cs.primary,
+                                    trackColor = cs.surfaceVariant,
+                                    strokeCap = StrokeCap.Round
+                                )
+                            }
+                            val cardInfo = updateUi.info
+                            if (updateUi.available && cardInfo != null) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    "最新版本 v${cardInfo.versionName}",
+                                    color = cs.onSurface,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (cardInfo.notes.isNotBlank()) {
+                                    Text(
+                                        cardInfo.notes.take(260),
+                                        color = cs.onSurfaceVariant,
+                                        fontSize = 10.sp,
+                                        maxLines = 4,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        val f = updateUi.file
+                                        val info = updateUi.info
+                                        if (f != null) {
+                                            val r = UpdateChecker.install(ctx, f)
+                                            updateUi = updateUi.copy(
+                                                status = when (r) {
+                                                    "started" -> "已调起系统安装器"
+                                                    "need_permission" -> "请允许「安装未知应用」后再次点击“安装更新”"
+                                                    else -> r
+                                                }
+                                            )
+                                        } else if (info != null) {
+                                            downloadUpdate(info, false)
+                                        } else {
+                                            checkUpdate(false)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    enabled = !updateUi.checking && !updateUi.downloading
+                                ) {
+                                    Text(
+                                        when {
+                                            updateUi.file != null -> "安装更新"
+                                            updateUi.available -> "下载并更新"
+                                            else -> "检查更新"
+                                        },
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                if (updateUi.available || updateUi.file != null) {
+                                    OutlinedButton(
+                                        onClick = { checkUpdate(false) },
+                                        modifier = Modifier.weight(1f),
+                                        enabled = !updateUi.checking && !updateUi.downloading
+                                    ) { Text("重新检查", fontSize = 12.sp) }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "更新源：GitHub Releases 与镜像（raw / jsDelivr / gh-proxy / ghfast / ghproxy）；下载后校验包名、版本与签名。安装需允许「安装未知应用」。",
+                                color = cs.onSurfaceVariant.copy(alpha = 0.8f),
+                                fontSize = 10.sp
+                            )
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
                         SectionCard(title = "监控控制") {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
@@ -880,41 +1105,35 @@ private fun MonitorApp() {
                             Spacer(Modifier.height(14.dp))
                             Text("采样间隔", color = cs.onSurfaceVariant, fontSize = 12.sp)
                             Spacer(Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(0L to "动态", 200L to "0.2s", 500L to "0.5s", 1000L to "1s").forEach { (ms, label) ->
-                                    FilterChip(
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                listOf(0L to "动态", 100L to "0.1s", 200L to "0.2s", 500L to "0.5s").forEachIndexed { i, (ms, label) ->
+                                    SegmentedButton(
                                         selected = intervalMs == ms,
                                         onClick = {
                                             intervalMs = ms
                                             prefs.intervalMs = ms
                                         },
-                                        label = { Text(label, fontSize = 12.sp) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = cs.primaryContainer,
-                                            selectedLabelColor = cs.onPrimaryContainer
-                                        )
+                                        shape = SegmentedButtonDefaults.itemShape(index = i, count = 4),
+                                        label = { Text(label, fontSize = 11.sp, maxLines = 1) }
                                     )
                                 }
                             }
                             Spacer(Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(2000L to "2s", 5000L to "5s").forEach { (ms, label) ->
-                                    FilterChip(
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                listOf(1000L to "1s", 2000L to "2s", 5000L to "5s").forEachIndexed { i, (ms, label) ->
+                                    SegmentedButton(
                                         selected = intervalMs == ms,
                                         onClick = {
                                             intervalMs = ms
                                             prefs.intervalMs = ms
                                         },
-                                        label = { Text(label, fontSize = 12.sp) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = cs.primaryContainer,
-                                            selectedLabelColor = cs.onPrimaryContainer
-                                        )
+                                        shape = SegmentedButtonDefaults.itemShape(index = i, count = 3),
+                                        label = { Text(label, fontSize = 11.sp, maxLines = 1) }
                                     )
                                 }
                             }
                             Text(
-                                "动态模式：NPU ≥50% 或跳变 ≥10% 时 0.2s；≥15% 或跳变 ≥5% 时 0.5s；空闲 1s。",
+                                "动态模式在 2s~0.1s 浮动：≥60% 或跳变 ≥15% → 0.1s；≥40%/≥10% → 0.2s；≥20%/≥5% → 0.5s；≥8% → 1s；空闲 → 2s。",
                                 color = cs.onSurfaceVariant,
                                 fontSize = 10.sp
                             )
@@ -922,19 +1141,16 @@ private fun MonitorApp() {
                             Spacer(Modifier.height(10.dp))
                             Text("权限通道", color = cs.onSurfaceVariant, fontSize = 12.sp)
                             Spacer(Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("auto" to "自动", "root" to "仅 Root", "shizuku" to "仅 Shizuku/Sui").forEach { (key, label) ->
-                                    FilterChip(
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                listOf("auto" to "自动", "root" to "仅 Root", "shizuku" to "仅 Shizuku/Sui").forEachIndexed { i, (key, label) ->
+                                    SegmentedButton(
                                         selected = backendPref == key,
                                         onClick = {
                                             backendPref = key
                                             prefs.backend = key
                                         },
-                                        label = { Text(label, fontSize = 11.sp) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = cs.primaryContainer,
-                                            selectedLabelColor = cs.onPrimaryContainer
-                                        )
+                                        shape = SegmentedButtonDefaults.itemShape(index = i, count = 3),
+                                        label = { Text(label, fontSize = 11.sp, maxLines = 1) }
                                     )
                                 }
                             }
@@ -1060,7 +1276,7 @@ private fun MonitorApp() {
         if (showDiag) {
             Dialog(onDismissRequest = { showDiag = false }) {
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = MaterialTheme.shapes.extraLarge,
                     color = cs.surface,
                     tonalElevation = 2.dp,
                     modifier = Modifier.fillMaxWidth()
@@ -1132,15 +1348,19 @@ private fun SectionCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    Card(
+    ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = cs.surface),
-        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.55f))
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.elevatedCardColors(containerColor = cs.surfaceContainerLow)
     ) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = cs.onSurface,
+                    fontWeight = FontWeight.SemiBold
+                )
                 if (subtitle != null) {
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -1270,3 +1490,4 @@ private fun StatusPill(text: String, color: Color) {
         Text(text, color = color, fontSize = 10.sp, fontWeight = FontWeight.Medium)
     }
 }
+

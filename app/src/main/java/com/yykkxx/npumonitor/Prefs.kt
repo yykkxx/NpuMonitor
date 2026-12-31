@@ -18,13 +18,13 @@ class Prefs(context: Context) {
 
     /**
      * 采样间隔（毫秒）。0 表示动态采样率：
-     * 负载高/变化快时最高提到 200ms，空闲时回落到 1s。
+     * 负载高/变化快时最高提到 100ms（约 10Hz），空闲时回落到 500ms。
      */
     var intervalMs: Long
-        get() = sp.getLong(KEY_INTERVAL, 0L).let { if (it == 0L) 0L else it.coerceIn(200L, 10000L) }
+        get() = sp.getLong(KEY_INTERVAL, 0L).let { if (it == 0L) 0L else it.coerceIn(100L, 10000L) }
         set(value) = sp.edit().putLong(
             KEY_INTERVAL,
-            if (value <= 0L) 0L else value.coerceIn(200L, 10000L)
+            if (value <= 0L) 0L else value.coerceIn(100L, 10000L)
         ).apply()
 
     /** auto / root / shizuku */

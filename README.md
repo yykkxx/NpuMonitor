@@ -10,7 +10,8 @@
 - **进入应用自动开始监控**，并自动检测 Root 与 Shizuku / Sui 状态，无需手动点击“开始监控”。
 - **权限通道支持 Root 与 Shizuku / Sui**：Sui 是 Magisk 模块形态的 Shizuku 实现，App 通过同一套 Shizuku API 连接并在界面显示当前是 Shizuku 还是 Sui、root/shell 身份与授权状态。
 - **主界面紧凑布局**：顶部固定显示 NPU 核心状态量（NPU/HMX/HVX/Q6/CDSP/HMX 电源）与实时曲线；其余内容通过「概览 / 图表 / 控制」三个 Tab 切换。
-- **二次元风格自适应启动图标**：AI 生成的原创银发少女 + NPU 芯片图标（`icon_src/npu_icon.png` 为原图）。
+- **二次元风格自适应启动图标**：原创二次元少女 + NPU 芯片线稿图标（`icon_src/npu_icon.png` 为原图，README 顶部展示）。
+- **自动检测并更新**：启动后自动检查 `update.json`（GitHub raw / jsDelivr / gh-proxy / ghfast 镜像）与 GitHub Releases API；发现新版本自动从 GitHub 或镜像下载，校验包名、版本与签名后调起系统安装器。也可在「控制」Tab 手动检查/安装。需要网络与「安装未知应用」权限。
 
 
 - 包名：`com.yykkxx.npumonitor`

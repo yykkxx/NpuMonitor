@@ -26,6 +26,10 @@ object Sampler {
     private var prevCpuIdle = -1L
     private val prevCoreStats = HashMap<Int, Pair<Long, Long>>()
 
+    /** 温度降频采样时，复用上一轮热区数据，保证温度曲线连续。 */
+    @Volatile
+    private var lastTemps: List<Pair<String, Float>> = emptyList()
+
     @Synchronized
     fun resetCpu() {
         prevCpuTotal = -1L
@@ -59,10 +63,23 @@ object Sampler {
 
     private fun shQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 
-    /** 单次采样脚本主体（debugfs 段）。 */
-    private fun sampleBody(): String {
+    /** 单次采样脚本主体（debugfs 段）。includeTherm=false 时省略温度段（降频采样用）。 */
+    private fun sampleBody(includeTherm: Boolean = true): String {
         val debugfs = findDebugfs()
         val npuPath = shQuote("$debugfs/sysmon_subsystem_stats/master_cdsp_stats")
+        val thermPart = if (includeTherm) {
+            """
+            echo '@@THERM@@'
+            for z in /sys/class/thermal/thermal_zone*; do
+              if [ -r "${'$'}z/type" ]; then
+                echo "${'$'}(cat ${'$'}z/type)=${'$'}(cat ${'$'}z/temp 2>/dev/null)"
+              fi
+            done 2>/dev/null
+            echo '@@END@@'
+        """.trimIndent()
+        } else {
+            "            echo '@@END@@'"
+        }
         return """
             echo '@@NPU@@'
             cat $npuPath 2>/dev/null
@@ -83,13 +100,7 @@ object Sampler {
             echo '@@BATT@@'
             cat /sys/class/power_supply/battery/temp 2>/dev/null
             echo ''
-            echo '@@THERM@@'
-            for z in /sys/class/thermal/thermal_zone*; do
-              if [ -r "${'$'}z/type" ]; then
-                echo "${'$'}(cat ${'$'}z/type)=${'$'}(cat ${'$'}z/temp 2>/dev/null)"
-              fi
-            done 2>/dev/null
-            echo '@@END@@'
+$thermPart
         """.trimIndent()
     }
 
@@ -98,14 +109,28 @@ object Sampler {
 
     /**
      * 常驻读取脚本：只启动一次 su / Shizuku/Sui 远程 shell，
-     * 由它在设备端循环采样并推送数据块，App 持续读取 stdout。
+     * 在设备端循环采样并推送数据块。温度段每 thermEvery 轮读取一次，
+     * 显著降低高频采样时对 /sys/class/thermal 的扫描开销。
      */
-    fun buildLoopScript(intervalSec: String): String {
-        val body = sampleBody()
+    fun buildLoopScript(intervalSec: String, thermEvery: Int = 10): String {
+        val fast = sampleBody(includeTherm = false)
+        val slow = """
+            echo '@@THERM@@'
+            for z in /sys/class/thermal/thermal_zone*; do
+              if [ -r "${'$'}z/type" ]; then
+                echo "${'$'}(cat ${'$'}z/type)=${'$'}(cat ${'$'}z/temp 2>/dev/null)"
+              fi
+            done 2>/dev/null
+        """.trimIndent()
         return """
+            N=0
             while true; do
+              N=$((N + 1))
               echo '@@BEGIN@@'
-$body
+$fast
+              if [ $((N % $thermEvery)) -eq 0 ]; then
+$slow
+              fi
               echo '@@SAMPLE_END@@'
               sleep '$intervalSec'
             done
@@ -267,15 +292,20 @@ $body
             if (abs(v) > 150f) v / 10f else v
         }?.takeIf { it > -40f && it < 120f }
 
-        // ---- 热区 ----
-        val temps = ArrayList<Pair<String, Float>>()
+        // ---- 热区（守护进程降频采样时复用上一轮数据）----
+        val parsedTemps = ArrayList<Pair<String, Float>>()
         for (line in therm.lineSequence()) {
             val idx = line.lastIndexOf('=')
             if (idx <= 0) continue
             val name = line.substring(0, idx).trim()
             val rawVal = line.substring(idx + 1).trim().toFloatOrNull() ?: continue
             val c = if (abs(rawVal) > 1000f) rawVal / 1000f else rawVal
-            if (c > 0f && c < 150f) temps.add(name to c)
+            if (c > 0f && c < 150f) parsedTemps.add(name to c)
+        }
+        val temps = if (parsedTemps.isEmpty() && therm.isBlank()) {
+            lastTemps
+        } else {
+            parsedTemps.also { lastTemps = it }
         }
         val socTemps = temps.filterNot {
             val n = it.first.lowercase()

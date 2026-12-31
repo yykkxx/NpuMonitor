@@ -50,8 +50,7 @@ class MonitorService : Service() {
     @Volatile private var persistentDisabled = false
     @Volatile private var persistentDisabledAt = 0L
 
-    // ---------------- 提交节流 / 动态采样 ----------------
-    private var lastCommitElapsed = 0L
+    // ---------------- 动态采样 ----------------
     private var lastCommitUtil: Int? = null
     private var lastCommitQ6: Int? = null
     private var lastNotifElapsed = 0L
@@ -212,7 +211,18 @@ class MonitorService : Service() {
     /** 确保守护采样进程与当前通道 / 采样间隔匹配；不匹配则重建。 */
     private suspend fun ensureSession() {
         val wantBackend = resolveSessionBackend()
-        val wantIntervalMs = if (prefs.intervalMs <= 0L) 200L else prefs.intervalMs
+        val wantIntervalMs = if (prefs.intervalMs <= 0L) {
+            // 动态模式：按当前负载选择守护进程采样间隔（空闲 1s，负载 0.2s），
+            // 而不是固定 0.2s 空转，显著降低空闲 CPU 占用。
+            dynamicIntervalMs(
+                lastCommitUtil,
+                MonitorRepository.state.value.npu.utilPct,
+                lastCommitQ6,
+                MonitorRepository.state.value.npu.q6Kcps
+            )
+        } else {
+            prefs.intervalMs
+        }
         val wantIntervalSec = formatIntervalSec(wantIntervalMs)
 
         val s = session
@@ -293,9 +303,6 @@ class MonitorService : Service() {
             } else {
                 requested
             }
-            // 动态模式下守护进程以 0.2s 采样，这里按目标间隔筛选提交
-            val due = lastCommitElapsed == 0L || now - lastCommitElapsed >= target - 60
-            if (!due) return
 
             val (appCpu, appMem) = OwnUsage.sample()
             MonitorRepository.onSample(
@@ -303,7 +310,6 @@ class MonitorService : Service() {
                 sample.copy(appCpuPct = appCpu, appMemMb = appMem)
             )
             MonitorRepository.setCurrentInterval(target)
-            lastCommitElapsed = now
             lastCommitUtil = sample.npu.utilPct
             lastCommitQ6 = sample.npu.q6Kcps
             sessionAttempts = 0
@@ -366,7 +372,6 @@ class MonitorService : Service() {
             requested
         }
         MonitorRepository.setCurrentInterval(target)
-        lastCommitElapsed = SystemClock.elapsedRealtime()
         lastCommitUtil = curUtil
         lastCommitQ6 = curQ6
         val waitMs = (target - elapsed).coerceAtLeast(60L)
@@ -374,7 +379,8 @@ class MonitorService : Service() {
     }
 
     /**
-     * 动态采样率：负载高或变化剧烈时提到 200ms，中等 500ms，空闲 1s。
+     * 动态采样率：在 2000ms ~ 100ms 之间随负载浮动——
+     * 高负载/剧变 100ms（约 10Hz）；较高 200ms；中等 500ms；低 1s；空闲 2s。
      */
     private fun dynamicIntervalMs(
         prevUtil: Int?,
@@ -385,10 +391,12 @@ class MonitorService : Service() {
         val utilJump = if (prevUtil != null && curUtil != null) kotlin.math.abs(curUtil - prevUtil) else 0
         val q6Jump = if (prevQ6 != null && curQ6 != null) kotlin.math.abs(curQ6 - prevQ6) else 0
         return when {
-            curUtil == null -> 1000L
-            curUtil >= 50 || utilJump >= 10 || q6Jump >= 800 -> 200L
-            curUtil >= 15 || utilJump >= 5 || q6Jump >= 300 -> 500L
-            else -> 1000L
+            curUtil == null -> 2000L
+            curUtil >= 60 || utilJump >= 15 || q6Jump >= 1500 -> 100L
+            curUtil >= 40 || utilJump >= 10 || q6Jump >= 800 -> 200L
+            curUtil >= 20 || utilJump >= 5 || q6Jump >= 300 -> 500L
+            curUtil >= 8 || utilJump >= 2 -> 1000L
+            else -> 2000L
         }
     }
 

@@ -1,0 +1,12 @@
+{
+  "versionCode": 9,
+  "versionName": "1.4.0",
+  "tag": "v1.4.0",
+  "apkUrls": [
+    "https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.0/app-release.apk",
+    "https://gh-proxy.com/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.0/app-release.apk",
+    "https://ghfast.top/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.0/app-release.apk",
+    "https://ghproxy.net/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.0/app-release.apk"
+  ],
+  "notes": "1. 自动检测并更新：支持 GitHub Releases 与镜像（gh-proxy / ghfast / ghproxy / jsDelivr）。2. 下载后校验包名、版本与签名，防止镜像篡改。3. 更换新图标。4. 守护采样进程与动态 0.2s 采样保留。"
+}
