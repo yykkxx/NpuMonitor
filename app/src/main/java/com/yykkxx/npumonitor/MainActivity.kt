@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -47,6 +48,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -192,10 +195,11 @@ private fun MonitorApp() {
     var overlayPerm by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
     var rootInfo by remember { mutableStateOf(Privilege.cachedRoot()) }
     var rootBusy by remember { mutableStateOf(false) }
-    var shizukuText by remember { mutableStateOf(Privilege.shizukuSummary()) }
+    var shizukuText by remember { mutableStateOf(Privilege.shizukuSummary(ctx)) }
     var diagText by remember { mutableStateOf("") }
     var showDiag by remember { mutableStateOf(false) }
     var pendingOverlay by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf(0) }
 
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -306,24 +310,24 @@ private fun MonitorApp() {
     fun requestShizuku() {
         try {
             if (!Privilege.isShizukuBinderAlive()) {
-                toast(ctx, "Shizuku 服务未运行，请先在 Shizuku 中启动服务")
-                shizukuText = Privilege.shizukuSummary()
+                toast(ctx, "Shizuku/Sui 未连接：请启动 Shizuku 服务，或安装并启用 Sui 模块")
+                shizukuText = Privilege.shizukuSummary(ctx)
                 return
             }
             if (Privilege.hasShizukuPermission()) {
-                shizukuText = Privilege.shizukuSummary()
-                toast(ctx, "Shizuku 已授权")
+                shizukuText = Privilege.shizukuSummary(ctx)
+                toast(ctx, "Shizuku/Sui 已授权")
                 return
             }
             Shizuku.requestPermission(1001)
         } catch (t: Throwable) {
-            toast(ctx, "请求 Shizuku 权限失败：${t.message}")
+            toast(ctx, "请求 Shizuku/Sui 权限失败：${t.message}")
         }
     }
 
     fun runDiagnostics() {
         showDiag = true
-        diagText = "正在采集诊断信息（期间可能弹出 Root / Shizuku 授权）…"
+        diagText = "正在采集诊断信息（期间可能弹出 Root / Shizuku / Sui 授权）…"
         scope.launch {
             diagText = try {
                 Privilege.buildDiagnostics(ctx)
@@ -333,7 +337,7 @@ private fun MonitorApp() {
         }
     }
 
-    // 进入应用自动开始监控（无需手动点“开始监控”）；首次进入时请求通知权限
+    // 进入应用：自动开始监控 + 自动检测 Root 与 Shizuku/Sui 状态
     var notifAsked by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (!notifAsked) {
@@ -348,6 +352,16 @@ private fun MonitorApp() {
         if (!MonitorRepository.state.value.running) {
             startMonitorService(ctx)
         }
+        shizukuText = Privilege.shizukuSummary(ctx)
+        rootBusy = true
+        try {
+            rootInfo = Privilege.ensureRoot()
+        } catch (t: Throwable) {
+            toast(ctx, "Root 检测异常：${t.message}")
+        } finally {
+            rootBusy = false
+            shizukuText = Privilege.shizukuSummary(ctx)
+        }
     }
 
     // 回到前台刷新权限状态，并确保监控已启动
@@ -356,7 +370,7 @@ private fun MonitorApp() {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 overlayPerm = Settings.canDrawOverlays(ctx)
-                shizukuText = Privilege.shizukuSummary()
+                shizukuText = Privilege.shizukuSummary(ctx)
                 if (!MonitorRepository.state.value.running) {
                     startMonitorService(ctx)
                 }
@@ -372,12 +386,31 @@ private fun MonitorApp() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // Shizuku / Sui 权限回调 + Binder 连接状态变化
     DisposableEffect(Unit) {
         ShizukuPermissionEvents.listener = { granted ->
-            shizukuText = Privilege.shizukuSummary()
-            toast(ctx, if (granted) "Shizuku 权限已授予" else "Shizuku 权限被拒绝")
+            shizukuText = Privilege.shizukuSummary(ctx)
+            toast(ctx, if (granted) "Shizuku/Sui 权限已授予" else "Shizuku/Sui 权限被拒绝")
         }
-        onDispose { ShizukuPermissionEvents.listener = null }
+        val received = Shizuku.OnBinderReceivedListener {
+            shizukuText = Privilege.shizukuSummary(ctx)
+        }
+        val dead = Shizuku.OnBinderDeadListener {
+            shizukuText = Privilege.shizukuSummary(ctx)
+        }
+        try {
+            Shizuku.addBinderReceivedListenerSticky(received)
+            Shizuku.addBinderDeadListener(dead)
+        } catch (_: Throwable) {
+        }
+        onDispose {
+            ShizukuPermissionEvents.listener = null
+            try {
+                Shizuku.removeBinderReceivedListener(received)
+                Shizuku.removeBinderDeadListener(dead)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     MaterialTheme(colorScheme = if (darkMode) DarkColors else LightColors) {
@@ -385,7 +418,6 @@ private fun MonitorApp() {
         val cs = MaterialTheme.colorScheme
         val hist = state.history
 
-        // 图表配色（随亮暗主题切换）
         val cNpu = cs.primary
         val cHmx = if (darkMode) Color(0xFFB39DFF) else Color(0xFF6A4FA3)
         val cHvx = if (darkMode) Color(0xFF7CF5C4) else Color(0xFF00796B)
@@ -398,492 +430,542 @@ private fun MonitorApp() {
         val cores = state.sys.cores
         val latestAppMem = hist.lastOrNull { it.appMemMb != null }?.appMemMb
         val latestAppCpu = hist.lastOrNull { it.appCpuPct != null }?.appCpuPct
+        val shizukuState = remember(shizukuText) { Privilege.shizukuState(ctx) }
 
         Surface(modifier = Modifier.fillMaxSize(), color = cs.background) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                // ---------- 顶栏 ----------
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "NPU 监视器",
-                            color = cs.onBackground,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            "骁龙 8 Elite · Hexagon HTP / CDSP 实时利用率",
-                            color = cs.onSurfaceVariant,
-                            fontSize = 12.sp
-                        )
-                    }
-                    Text(
-                        if (darkMode) "深色" else "亮色",
-                        color = cs.onSurfaceVariant,
-                        fontSize = 11.sp
-                    )
-                    Spacer(Modifier.width(2.dp))
-                    Switch(
-                        checked = darkMode,
-                        onCheckedChange = { toggleDarkMode() },
-                        modifier = Modifier.scale(0.82f)
-                    )
-                }
-
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatusPill(
-                        text = when {
-                            state.running && state.backend == "root" -> "Root 通道"
-                            state.running && state.backend == "shizuku" -> "Shizuku 通道"
-                            state.running -> "监控中"
-                            else -> "未运行"
-                        },
-                        color = if (state.running) cs.primary else cs.onSurfaceVariant
-                    )
-                    StatusPill(
-                        text = "历史 ${hist.size}/180 点",
-                        color = cs.secondary
-                    )
-                    StatusPill(
-                        text = "采样 ${state.sampleCount} 次",
-                        color = cs.tertiary
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                // ---------- NPU 主卡片 ----------
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = cs.surface),
-                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.6f))
-                ) {
-                    Column(Modifier.padding(18.dp)) {
-                        Row(verticalAlignment = Alignment.Bottom) {
+                // ================= 顶部固定区：标题 + 紧凑 NPU 面板 =================
+                Column(Modifier.padding(horizontal = 16.dp).padding(top = 10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = util?.let { "$it" } ?: "—",
-                                color = if (util == null) cs.onSurfaceVariant else cs.primary,
-                                fontSize = 60.sp,
+                                "NPU 监视器",
+                                color = cs.onBackground,
+                                fontSize = 21.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "%",
+                                "骁龙 8 Elite · Hexagon HTP / CDSP",
                                 color = cs.onSurfaceVariant,
-                                fontSize = 20.sp,
-                                modifier = Modifier.padding(bottom = 12.dp, start = 2.dp)
-                            )
-                            Spacer(Modifier.weight(1f))
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                modifier = Modifier.padding(bottom = 8.dp)
-                            ) {
-                                Text("NPU 利用率", color = cs.onSurface, fontSize = 13.sp)
-                                Text("取 HMX / HVX 较大值", color = cs.onSurfaceVariant, fontSize = 11.sp)
-                                Text("更新 ${fmtTime(state.updatedAt)}", color = cs.onSurfaceVariant, fontSize = 11.sp)
-                            }
-                        }
-
-                        Spacer(Modifier.height(8.dp))
-                        ProgressBar(
-                            progress = ((util ?: 0).coerceIn(0, 100)) / 100f,
-                            color = cs.primary,
-                            track = cs.surfaceVariant
-                        )
-                        Spacer(Modifier.height(14.dp))
-
-                        Row(Modifier.fillMaxWidth()) {
-                            MetricCell("HMX", npu.hmxPct?.let { "$it%" } ?: "—", "矩阵核", Modifier.weight(1f))
-                            MetricCell("HVX", npu.hvxPct?.let { "$it%" } ?: "—", "向量核", Modifier.weight(1f))
-                            MetricCell("Q6 负载", npu.q6Kcps?.let { "$it" } ?: "—", "KCPS", Modifier.weight(1f))
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Row(Modifier.fillMaxWidth()) {
-                            MetricCell("CDSP 频率", npu.clkKhz?.let { "${it / 1000}" } ?: "—", "MHz", Modifier.weight(1f))
-                            MetricCell("HMX 频率", npu.hmxClkKhz?.let { "${it / 1000}" } ?: "—", "MHz", Modifier.weight(1f))
-                            MetricCell("HMX 电源", npu.hmxPower ?: "—", "状态", Modifier.weight(1f))
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Row(Modifier.fillMaxWidth()) {
-                            MetricCell("低功耗进入", npu.lpmCount?.toString() ?: "—", "LPM 次数", Modifier.weight(1f))
-                            MetricCell(
-                                "采样间隔",
-                                "${intervalMs / 1000.0}".trimEnd('0').trimEnd('.') + "s",
-                                "当前设置",
-                                Modifier.weight(1f)
-                            )
-                            MetricCell(
-                                "权限通道",
-                                when (state.backend) {
-                                    "root" -> "Root"
-                                    "shizuku" -> "Shizuku"
-                                    else -> "—"
-                                },
-                                "数据来源",
-                                Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-
-                if (state.error != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = cs.errorContainer)
-                    ) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text("读取异常", color = cs.onErrorContainer, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            Text(state.error ?: "", color = cs.onErrorContainer, fontSize = 12.sp)
-                            Text(
-                                "点击下方「诊断信息」查看通道、节点与原始输出。",
-                                color = cs.onErrorContainer.copy(alpha = 0.8f),
                                 fontSize = 11.sp
                             )
                         }
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                // ---------- CPU 各核心 ----------
-                SectionCard(
-                    title = "CPU 各核心利用率",
-                    subtitle = "整机 ${state.sys.cpuPct?.let { String.format("%.0f%%", it) } ?: "—"} · 共 ${cores.size} 核"
-                ) {
-                    if (cores.isEmpty()) {
                         Text(
-                            "未读取到各核心数据（部分 ROM 的 /proc/stat 可能受限）",
+                            if (darkMode) "深色" else "亮色",
                             color = cs.onSurfaceVariant,
-                            fontSize = 12.sp
-                        )
-                    } else {
-                        CoreCpuGrid(cores)
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                // ---------- 系统占用 ----------
-                SectionCard(title = "系统占用") {
-                    Row(Modifier.fillMaxWidth()) {
-                        MetricCell(
-                            "CPU",
-                            state.sys.cpuPct?.let { String.format("%.0f%%", it) } ?: "—",
-                            "整机",
-                            Modifier.weight(1f)
-                        )
-                        MetricCell(
-                            "GPU",
-                            state.sys.gpuPct?.let { String.format("%.0f%%", it) } ?: "—",
-                            state.sys.gpuMhz?.let { "${it} MHz" } ?: "Adreno",
-                            Modifier.weight(1f)
-                        )
-                        MetricCell(
-                            "内存",
-                            state.sys.memPct?.let { String.format("%.0f%%", it) } ?: "—",
-                            state.sys.memUsedMb?.let { m ->
-                                state.sys.memTotalMb?.let { t -> "${m}/${t} MB" } ?: "$m MB"
-                            } ?: "占用",
-                            Modifier.weight(1f)
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(Modifier.fillMaxWidth()) {
-                        MetricCell("SoC 温度", state.sys.socTempC?.let { String.format("%.1f°C", it) } ?: "—", "热区最高", Modifier.weight(1f))
-                        MetricCell("电池温度", state.sys.batteryTempC?.let { String.format("%.1f°C", it) } ?: "—", "电池", Modifier.weight(1f))
-                        MetricCell("热区数量", state.sys.tempList.size.toString(), "可读 thermal", Modifier.weight(1f))
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                // ---------- NPU 曲线 ----------
-                LineChartCard(
-                    title = "NPU 利用率曲线",
-                    subtitle = "最近 ${hist.size} 个采样点 · NPU / HMX / HVX",
-                    series = listOf(
-                        historySeries(hist, "NPU", cNpu) { it.npuPct?.toFloat() },
-                        historySeries(hist, "HMX", cHmx) { it.hmxPct?.toFloat() },
-                        historySeries(hist, "HVX", cHvx) { it.hvxPct?.toFloat() }
-                    ),
-                    yMax = 100f,
-                    unit = "%",
-                    decimals = 0
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                // ---------- Q6 负载曲线 ----------
-                val q6Peak = hist.mapNotNull { it.q6Kcps }.maxOrNull() ?: 0
-                LineChartCard(
-                    title = "Q6 标量负载曲线",
-                    subtitle = "Average Q6 load（KCPS）",
-                    series = listOf(
-                        historySeries(hist, "Q6", cWarm) { it.q6Kcps?.toFloat() }
-                    ),
-                    yMax = max(1000f, ceil(q6Peak / 1000f) * 1000f),
-                    unit = " KCPS",
-                    decimals = 0,
-                    extraLine = "峰值 ${q6Peak} KCPS"
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                // ---------- 系统占用曲线 ----------
-                LineChartCard(
-                    title = "系统占用曲线",
-                    subtitle = "CPU / GPU / 内存",
-                    series = listOf(
-                        historySeries(hist, "CPU", cWarm) { it.cpuPct },
-                        historySeries(hist, "GPU", cHmx) { it.gpuPct },
-                        historySeries(hist, "内存", cHvx) { it.memPct }
-                    ),
-                    yMax = 100f,
-                    unit = "%",
-                    decimals = 0
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                // ---------- 温度曲线 ----------
-                val tempPeak = hist.flatMap { listOfNotNull(it.socTempC, it.battTempC) }.maxOrNull() ?: 0f
-                LineChartCard(
-                    title = "温度曲线",
-                    subtitle = "SoC 最高温 / 电池温度",
-                    series = listOf(
-                        historySeries(hist, "SoC", cWarm) { it.socTempC },
-                        historySeries(hist, "电池", cCool) { it.battTempC }
-                    ),
-                    yMax = max(50f, ceil(tempPeak / 10f) * 10f + 5f),
-                    unit = "°C",
-                    decimals = 1,
-                    extraLine = "峰值 ${String.format(Locale.US, "%.1f", tempPeak)}°C"
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                // ---------- 本应用占用曲线 ----------
-                LineChartCard(
-                    title = "本应用占用曲线",
-                    subtitle = "监视器自身 CPU 占用（/proc/self/stat）",
-                    series = listOf(
-                        historySeries(hist, "本应用 CPU", cRose) { it.appCpuPct }
-                    ),
-                    yMax = 100f,
-                    unit = "%",
-                    decimals = 2,
-                    extraLine = "内存 ${latestAppMem?.let { String.format(Locale.US, "%.1f MB", it) } ?: "—"}"
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                // ---------- 运行信息 ----------
-                SectionCard(title = "运行信息") {
-                    InfoRow("设备", "${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
-                    InfoRow("系统", "Android ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}")
-                    InfoRow("数据节点", "${Sampler.findDebugfs()}/sysmon_subsystem_stats/master_cdsp_stats")
-                    InfoRow("历史窗口", "${hist.size} 点 / 最多 180 点 · 采样 ${state.sampleCount} 次")
-                    InfoRow(
-                        "本应用占用",
-                        "CPU ${latestAppCpu?.let { String.format(Locale.US, "%.2f%%", it) } ?: "—"} · " +
-                            "内存 ${latestAppMem?.let { String.format(Locale.US, "%.1f MB", it) } ?: "—"}"
-                    )
-                    InfoRow("采样间隔", "${intervalMs / 1000.0}".trimEnd('0').trimEnd('.') + " 秒")
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                // ---------- 监控控制 ----------
-                SectionCard(title = "监控控制") {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = {
-                                if (MonitorRepository.state.value.running) {
-                                    ctx.stopService(Intent(ctx, MonitorService::class.java))
-                                } else {
-                                    beginMonitor()
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (state.running) cs.errorContainer else cs.primary,
-                                contentColor = if (state.running) cs.onErrorContainer else cs.onPrimary
-                            )
-                        ) {
-                            Text(if (state.running) "停止监控" else "开始监控", fontWeight = FontWeight.Bold)
-                        }
-                        FilledTonalButton(
-                            onClick = { toggleOverlay() },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(if (state.overlayVisible) "隐藏悬浮窗" else "显示悬浮窗")
-                        }
-                    }
-                    if (!overlayPerm) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "尚未授予悬浮窗权限：点击「显示悬浮窗」会跳转系统授权页。",
-                            color = cs.error,
                             fontSize = 11.sp
                         )
-                    }
-
-                    Spacer(Modifier.height(14.dp))
-                    Text("采样间隔", color = cs.onSurfaceVariant, fontSize = 12.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(500L to "0.5s", 1000L to "1s", 2000L to "2s", 5000L to "5s").forEach { (ms, label) ->
-                            FilterChip(
-                                selected = intervalMs == ms,
-                                onClick = {
-                                    intervalMs = ms
-                                    prefs.intervalMs = ms
-                                },
-                                label = { Text(label, fontSize = 12.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = cs.primaryContainer,
-                                    selectedLabelColor = cs.onPrimaryContainer
-                                )
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-                    Text("权限通道", color = cs.onSurfaceVariant, fontSize = 12.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("auto" to "自动", "root" to "仅 Root", "shizuku" to "仅 Shizuku").forEach { (key, label) ->
-                            FilterChip(
-                                selected = backendPref == key,
-                                onClick = {
-                                    backendPref = key
-                                    prefs.backend = key
-                                },
-                                label = { Text(label, fontSize = 12.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = cs.primaryContainer,
-                                    selectedLabelColor = cs.onPrimaryContainer
-                                )
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "自动模式：优先 Root，不可用时回退 Shizuku。Shizuku 若以 root 启动可直接读取 debugfs。",
-                        color = cs.onSurfaceVariant,
-                        fontSize = 11.sp
-                    )
-
-                    Spacer(Modifier.height(14.dp))
-                    Button(
-                        onClick = {
-                            if (MonitorRepository.state.value.history.isEmpty()) {
-                                toast(ctx, "暂无采样数据，先开始监控再导出")
-                            } else {
-                                val name = "npu_monitor_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.csv"
-                                csvLauncher.launch(name)
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = cs.primaryContainer,
-                            contentColor = cs.onPrimaryContainer
+                        Switch(
+                            checked = darkMode,
+                            onCheckedChange = { toggleDarkMode() },
+                            modifier = Modifier.scale(0.78f)
                         )
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    // ---------- 紧凑 NPU 卡片 ----------
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(containerColor = cs.surface),
+                        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.6f))
                     ) {
-                        Text("导出 CSV（含各核心数据）", fontWeight = FontWeight.Bold)
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(
+                                    text = util?.let { "$it" } ?: "—",
+                                    color = if (util == null) cs.onSurfaceVariant else cs.primary,
+                                    fontSize = 42.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    lineHeight = 44.sp
+                                )
+                                Text(
+                                    text = "%",
+                                    color = cs.onSurfaceVariant,
+                                    fontSize = 16.sp,
+                                    modifier = Modifier.padding(bottom = 5.dp, start = 2.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.padding(bottom = 5.dp)) {
+                                    Text("NPU 利用率", color = cs.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        "更新 ${fmtTime(state.updatedAt)} · 历史 ${hist.size} 点",
+                                        color = cs.onSurfaceVariant,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                                Spacer(Modifier.weight(1f))
+                                StatusPill(
+                                    text = when {
+                                        state.running && state.backend == "root" -> "Root"
+                                        state.running && state.backend == "shizuku" ->
+                                            if (shizukuState.provider == "Sui") "Sui" else "Shizuku"
+                                        state.running -> "运行中"
+                                        else -> "未运行"
+                                    },
+                                    color = if (state.running) cs.primary else cs.onSurfaceVariant
+                                )
+                            }
+
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CompactMetric("HMX", npu.hmxPct?.let { "$it%" } ?: "—", Modifier.weight(1f))
+                                CompactMetric("HVX", npu.hvxPct?.let { "$it%" } ?: "—", Modifier.weight(1f))
+                                CompactMetric("Q6", npu.q6Kcps?.let { "$it" } ?: "—", Modifier.weight(1f))
+                                CompactMetric(
+                                    "CDSP",
+                                    npu.clkKhz?.let { "${it / 1000}M" } ?: "—",
+                                    Modifier.weight(1f)
+                                )
+                                CompactMetric(
+                                    "HMX 电源",
+                                    npu.hmxPower ?: "—",
+                                    Modifier.weight(1f)
+                                )
+                            }
+
+                            Spacer(Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                LegendDot(cNpu, "NPU")
+                                Spacer(Modifier.width(8.dp))
+                                LegendDot(cHmx, "HMX")
+                                Spacer(Modifier.width(8.dp))
+                                LegendDot(cHvx, "HVX")
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    if (hist.isNotEmpty()) "最近 ${hist.size} 个采样点" else "等待数据",
+                                    color = cs.onSurfaceVariant,
+                                    fontSize = 9.sp
+                                )
+                            }
+                            CompactLineChart(
+                                series = listOf(
+                                    historySeries(hist, "NPU", cNpu) { it.npuPct?.toFloat() },
+                                    historySeries(hist, "HMX", cHmx) { it.hmxPct?.toFloat() },
+                                    historySeries(hist, "HVX", cHvx) { it.hvxPct?.toFloat() }
+                                ),
+                                yMax = 100f,
+                                modifier = Modifier.fillMaxWidth().height(76.dp)
+                            )
+
+                            if (state.error != null) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    state.error ?: "",
+                                    color = cs.error,
+                                    fontSize = 10.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = { exportLauncher.launch("npu_monitor_backup.json") },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 10.dp)
-                        ) { Text("备份设置", fontSize = 12.sp) }
-                        OutlinedButton(
-                            onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 10.dp)
-                        ) { Text("恢复设置", fontSize = 12.sp) }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = { runDiagnostics() },
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(vertical = 10.dp)
-                    ) { Text("诊断信息 / 权限检测", fontSize = 13.sp) }
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
 
-                // ---------- 权限状态 ----------
-                SectionCard(title = "权限与运行环境") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        StatusPill(
-                            text = when {
-                                rootBusy -> "Root 检测中…"
-                                rootInfo?.granted == true -> "Root 已授权"
-                                else -> "Root 未授权"
-                            },
-                            color = when {
-                                rootInfo?.granted == true -> cs.tertiary
-                                rootBusy -> cs.secondary
-                                else -> cs.onSurfaceVariant
+                // ---------- Tab 栏 ----------
+                TabRow(
+                    selectedTabIndex = tab,
+                    containerColor = cs.surface,
+                    contentColor = cs.primary
+                ) {
+                    listOf("概览", "图表", "控制").forEachIndexed { index, title ->
+                        Tab(
+                            selected = tab == index,
+                            onClick = { tab = index },
+                            text = {
+                                Text(
+                                    title,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (tab == index) FontWeight.Bold else FontWeight.Normal
+                                )
                             }
                         )
-                        Spacer(Modifier.width(8.dp))
-                        StatusPill(
-                            text = when {
-                                shizukuText.contains("已授权") -> "Shizuku 已授权"
-                                shizukuText.contains("未运行") -> "Shizuku 未运行"
-                                else -> "Shizuku 未授权"
-                            },
-                            color = if (shizukuText.contains("已授权")) cs.tertiary else cs.onSurfaceVariant
-                        )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        rootInfo?.let { info ->
-                            if (info.granted) {
-                                "管理器：${info.manager} · su：${info.suPath ?: "—"} · SELinux：${info.selinux ?: "—"}"
+                }
+
+                // ================= Tab 内容区（可滚动） =================
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 12.dp, bottom = 16.dp)
+                ) {
+                    if (tab == 0) {
+                        // ---------------- 概览 ----------------
+                        SectionCard(title = "权限状态", subtitle = "打开应用自动检测") {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                StatusPill(
+                                    text = when {
+                                        rootBusy -> "Root 检测中…"
+                                        rootInfo?.granted == true -> "Root 已授权"
+                                        else -> "Root 未授权"
+                                    },
+                                    color = when {
+                                        rootInfo?.granted == true -> cs.tertiary
+                                        rootBusy -> cs.secondary
+                                        else -> cs.onSurfaceVariant
+                                    }
+                                )
+                                StatusPill(
+                                    text = when {
+                                        !shizukuState.binderAlive -> "Shizuku/Sui 未连接"
+                                        shizukuState.granted -> "${shizukuState.provider.ifEmpty { "Shizuku" }} 已授权"
+                                        else -> "${shizukuState.provider.ifEmpty { "Shizuku" }} 未授权"
+                                    },
+                                    color = if (shizukuState.granted) cs.tertiary else cs.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                shizukuText,
+                                color = cs.onSurfaceVariant,
+                                fontSize = 11.sp
+                            )
+                            if (rootInfo?.granted == true) {
+                                Text(
+                                    "Root：${rootInfo?.manager} · su ${rootInfo?.suPath ?: "—"} · SELinux ${rootInfo?.selinux ?: "—"}",
+                                    color = cs.onSurfaceVariant,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        SectionCard(title = "系统占用", subtitle = "CPU / GPU / 内存 / 温度") {
+                            Row(Modifier.fillMaxWidth()) {
+                                MetricCell("CPU", state.sys.cpuPct?.let { String.format("%.0f%%", it) } ?: "—", "整机", Modifier.weight(1f))
+                                MetricCell(
+                                    "GPU",
+                                    state.sys.gpuPct?.let { String.format("%.0f%%", it) } ?: "—",
+                                    state.sys.gpuMhz?.let { "${it} MHz" } ?: "Adreno",
+                                    Modifier.weight(1f)
+                                )
+                                MetricCell(
+                                    "内存",
+                                    state.sys.memPct?.let { String.format("%.0f%%", it) } ?: "—",
+                                    state.sys.memUsedMb?.let { m ->
+                                        state.sys.memTotalMb?.let { t -> "${m}/${t} MB" } ?: "$m MB"
+                                    } ?: "占用",
+                                    Modifier.weight(1f)
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(Modifier.fillMaxWidth()) {
+                                MetricCell("SoC 温度", state.sys.socTempC?.let { String.format("%.1f°C", it) } ?: "—", "热区最高", Modifier.weight(1f))
+                                MetricCell("电池温度", state.sys.batteryTempC?.let { String.format("%.1f°C", it) } ?: "—", "电池", Modifier.weight(1f))
+                                MetricCell("热区数量", state.sys.tempList.size.toString(), "可读 thermal", Modifier.weight(1f))
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        SectionCard(
+                            title = "CPU 各核心",
+                            subtitle = "整机 ${state.sys.cpuPct?.let { String.format("%.0f%%", it) } ?: "—"} · ${cores.size} 核"
+                        ) {
+                            if (cores.isEmpty()) {
+                                Text(
+                                    "未读取到各核心数据（部分 ROM 的 /proc/stat 可能受限）",
+                                    color = cs.onSurfaceVariant,
+                                    fontSize = 12.sp
+                                )
                             } else {
-                                "尚未取得 Root。点击下方按钮会触发 su 授权弹窗。"
+                                CoreCpuGrid(cores)
                             }
-                        } ?: "尚未检测 Root 权限。",
-                        color = cs.onSurfaceVariant,
-                        fontSize = 12.sp
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(shizukuText, color = cs.onSurfaceVariant, fontSize = 12.sp)
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        FilledTonalButton(
-                            onClick = { checkRoot() },
-                            modifier = Modifier.weight(1f)
-                        ) { Text(if (rootBusy) "检测中…" else "检测 Root", fontSize = 12.sp) }
-                        FilledTonalButton(
-                            onClick = { requestShizuku() },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("授权 Shizuku", fontSize = 12.sp) }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        SectionCard(title = "运行信息") {
+                            InfoRow("设备", "${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
+                            InfoRow("系统", "Android ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}")
+                            InfoRow("数据节点", "${Sampler.findDebugfs()}/sysmon_subsystem_stats/master_cdsp_stats")
+                            InfoRow("历史窗口", "${hist.size} 点 / 最多 180 点 · 采样 ${state.sampleCount} 次")
+                            InfoRow(
+                                "本应用占用",
+                                "CPU ${latestAppCpu?.let { String.format(Locale.US, "%.2f%%", it) } ?: "—"} · " +
+                                    "内存 ${latestAppMem?.let { String.format(Locale.US, "%.1f MB", it) } ?: "—"}"
+                            )
+                            InfoRow("采样间隔", "${intervalMs / 1000.0}".trimEnd('0').trimEnd('.') + " 秒")
+                            InfoRow(
+                                "HMX 详细",
+                                "频率 ${npu.hmxClkKhz?.let { "${it / 1000} MHz" } ?: "—"} · LPM 进入 ${npu.lpmCount ?: "—"} 次"
+                            )
+                        }
+                    } else if (tab == 1) {
+                        // ---------------- 图表 ----------------
+                        LineChartCard(
+                            title = "NPU 利用率曲线",
+                            subtitle = "最近 ${hist.size} 个采样点 · NPU / HMX / HVX",
+                            series = listOf(
+                                historySeries(hist, "NPU", cNpu) { it.npuPct?.toFloat() },
+                                historySeries(hist, "HMX", cHmx) { it.hmxPct?.toFloat() },
+                                historySeries(hist, "HVX", cHvx) { it.hvxPct?.toFloat() }
+                            ),
+                            yMax = 100f,
+                            unit = "%",
+                            decimals = 0
+                        )
+
+                        Spacer(Modifier.height(10.dp))
+
+                        val q6Peak = hist.mapNotNull { it.q6Kcps }.maxOrNull() ?: 0
+                        LineChartCard(
+                            title = "Q6 标量负载曲线",
+                            subtitle = "Average Q6 load（KCPS）",
+                            series = listOf(historySeries(hist, "Q6", cWarm) { it.q6Kcps?.toFloat() }),
+                            yMax = max(1000f, ceil(q6Peak / 1000f) * 1000f),
+                            unit = " KCPS",
+                            decimals = 0,
+                            extraLine = "峰值 ${q6Peak} KCPS"
+                        )
+
+                        Spacer(Modifier.height(10.dp))
+
+                        LineChartCard(
+                            title = "系统占用曲线",
+                            subtitle = "CPU / GPU / 内存",
+                            series = listOf(
+                                historySeries(hist, "CPU", cWarm) { it.cpuPct },
+                                historySeries(hist, "GPU", cHmx) { it.gpuPct },
+                                historySeries(hist, "内存", cHvx) { it.memPct }
+                            ),
+                            yMax = 100f,
+                            unit = "%",
+                            decimals = 0
+                        )
+
+                        Spacer(Modifier.height(10.dp))
+
+                        val tempPeak = hist.flatMap { listOfNotNull(it.socTempC, it.battTempC) }.maxOrNull() ?: 0f
+                        LineChartCard(
+                            title = "温度曲线",
+                            subtitle = "SoC 最高温 / 电池温度",
+                            series = listOf(
+                                historySeries(hist, "SoC", cWarm) { it.socTempC },
+                                historySeries(hist, "电池", cCool) { it.battTempC }
+                            ),
+                            yMax = max(50f, ceil(tempPeak / 10f) * 10f + 5f),
+                            unit = "°C",
+                            decimals = 1,
+                            extraLine = "峰值 ${String.format(Locale.US, "%.1f", tempPeak)}°C"
+                        )
+
+                        Spacer(Modifier.height(10.dp))
+
+                        LineChartCard(
+                            title = "本应用占用曲线",
+                            subtitle = "监视器自身 CPU 占用（/proc/self/stat）",
+                            series = listOf(historySeries(hist, "本应用 CPU", cRose) { it.appCpuPct }),
+                            yMax = 100f,
+                            unit = "%",
+                            decimals = 2,
+                            extraLine = "内存 ${latestAppMem?.let { String.format(Locale.US, "%.1f MB", it) } ?: "—"}"
+                        )
+                    } else {
+                        // ---------------- 控制 ----------------
+                        SectionCard(title = "监控控制") {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = {
+                                        if (MonitorRepository.state.value.running) {
+                                            ctx.stopService(Intent(ctx, MonitorService::class.java))
+                                        } else {
+                                            beginMonitor()
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (state.running) cs.errorContainer else cs.primary,
+                                        contentColor = if (state.running) cs.onErrorContainer else cs.onPrimary
+                                    )
+                                ) {
+                                    Text(if (state.running) "停止监控" else "开始监控", fontWeight = FontWeight.Bold)
+                                }
+                                FilledTonalButton(
+                                    onClick = { toggleOverlay() },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(if (state.overlayVisible) "隐藏悬浮窗" else "显示悬浮窗")
+                                }
+                            }
+                            if (!overlayPerm) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    "尚未授予悬浮窗权限：点击「显示悬浮窗」会跳转系统授权页。",
+                                    color = cs.error,
+                                    fontSize = 11.sp
+                                )
+                            }
+
+                            Spacer(Modifier.height(14.dp))
+                            Text("采样间隔", color = cs.onSurfaceVariant, fontSize = 12.sp)
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(500L to "0.5s", 1000L to "1s", 2000L to "2s", 5000L to "5s").forEach { (ms, label) ->
+                                    FilterChip(
+                                        selected = intervalMs == ms,
+                                        onClick = {
+                                            intervalMs = ms
+                                            prefs.intervalMs = ms
+                                        },
+                                        label = { Text(label, fontSize = 12.sp) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = cs.primaryContainer,
+                                            selectedLabelColor = cs.onPrimaryContainer
+                                        )
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.height(10.dp))
+                            Text("权限通道", color = cs.onSurfaceVariant, fontSize = 12.sp)
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("auto" to "自动", "root" to "仅 Root", "shizuku" to "仅 Shizuku/Sui").forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = backendPref == key,
+                                        onClick = {
+                                            backendPref = key
+                                            prefs.backend = key
+                                        },
+                                        label = { Text(label, fontSize = 11.sp) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = cs.primaryContainer,
+                                            selectedLabelColor = cs.onPrimaryContainer
+                                        )
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "自动模式：Root 已授权时优先 Root，否则优先 Shizuku/Sui；两者互为回退。Sui 为 Magisk 模块形态的 Shizuku API，无需单独启动服务。",
+                                color = cs.onSurfaceVariant,
+                                fontSize = 11.sp
+                            )
+
+                            Spacer(Modifier.height(14.dp))
+                            Button(
+                                onClick = {
+                                    if (MonitorRepository.state.value.history.isEmpty()) {
+                                        toast(ctx, "暂无采样数据，先开始监控再导出")
+                                    } else {
+                                        val name = "npu_monitor_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.csv"
+                                        csvLauncher.launch(name)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = cs.primaryContainer,
+                                    contentColor = cs.onPrimaryContainer
+                                )
+                            ) {
+                                Text("导出 CSV（含各核心数据）", fontWeight = FontWeight.Bold)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    onClick = { exportLauncher.launch("npu_monitor_backup.json") },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(vertical = 10.dp)
+                                ) { Text("备份设置", fontSize = 12.sp) }
+                                OutlinedButton(
+                                    onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(vertical = 10.dp)
+                                ) { Text("恢复设置", fontSize = 12.sp) }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = { runDiagnostics() },
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(vertical = 10.dp)
+                            ) { Text("诊断信息 / 权限检测", fontSize = 13.sp) }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        SectionCard(title = "权限与运行环境") {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                StatusPill(
+                                    text = when {
+                                        rootBusy -> "Root 检测中…"
+                                        rootInfo?.granted == true -> "Root 已授权"
+                                        else -> "Root 未授权"
+                                    },
+                                    color = when {
+                                        rootInfo?.granted == true -> cs.tertiary
+                                        rootBusy -> cs.secondary
+                                        else -> cs.onSurfaceVariant
+                                    }
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                StatusPill(
+                                    text = when {
+                                        !shizukuState.binderAlive -> "Shizuku/Sui 未连接"
+                                        shizukuState.granted -> "${shizukuState.provider.ifEmpty { "Shizuku" }} 已授权"
+                                        else -> "${shizukuState.provider.ifEmpty { "Shizuku" }} 未授权"
+                                    },
+                                    color = if (shizukuState.granted) cs.tertiary else cs.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                rootInfo?.let { info ->
+                                    if (info.granted) {
+                                        "管理器：${info.manager} · su：${info.suPath ?: "—"} · SELinux：${info.selinux ?: "—"}" +
+                                            if (info.suiModule) " · 检测到 Sui 模块" else ""
+                                    } else {
+                                        "尚未取得 Root。点击下方按钮会触发 su 授权弹窗。"
+                                    }
+                                } ?: "正在检测 Root 权限…",
+                                color = cs.onSurfaceVariant,
+                                fontSize = 12.sp
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(shizukuText, color = cs.onSurfaceVariant, fontSize = 12.sp)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "支持 Shizuku（ADB/root 启动）与 Sui（Magisk 模块，开机即用）。Sui 与 Shizuku 共用同一套 Shizuku API；若两者同时存在，请停用独立 Shizuku 以免冲突。",
+                                color = cs.onSurfaceVariant,
+                                fontSize = 11.sp
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                FilledTonalButton(
+                                    onClick = { checkRoot() },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text(if (rootBusy) "检测中…" else "检测 Root", fontSize = 12.sp) }
+                                FilledTonalButton(
+                                    onClick = { requestShizuku() },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("授权 Shizuku/Sui", fontSize = 12.sp) }
+                            }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            "数据源：${Sampler.findDebugfs()}/sysmon_subsystem_stats/master_cdsp_stats\n" +
+                                "NPU 利用率 = max(HMX, HVX)，由内核 sysmon 驱动换算后输出。",
+                            color = cs.onSurfaceVariant.copy(alpha = 0.75f),
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp
+                        )
                     }
                 }
-
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    "数据源：${Sampler.findDebugfs()}/sysmon_subsystem_stats/master_cdsp_stats\n" +
-                        "NPU 利用率 = max(HMX, HVX)，由内核 sysmon 驱动换算后输出。",
-                    color = cs.onSurfaceVariant.copy(alpha = 0.75f),
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp
-                )
-                Spacer(Modifier.height(14.dp))
             }
         }
 
@@ -968,7 +1050,7 @@ private fun SectionCard(
         colors = CardDefaults.cardColors(containerColor = cs.surface),
         border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.55f))
     ) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 if (subtitle != null) {
@@ -989,11 +1071,37 @@ private fun SectionCard(
 }
 
 @Composable
+private fun CompactMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Column(modifier = modifier) {
+        Text(label, color = cs.onSurfaceVariant, fontSize = 9.sp, maxLines = 1)
+        Text(
+            value,
+            color = cs.onSurface,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun LegendDot(color: Color, label: String) {
+    val cs = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(7.dp).height(7.dp).background(color, CircleShape))
+        Spacer(Modifier.width(3.dp))
+        Text(label, color = cs.onSurfaceVariant, fontSize = 9.sp)
+    }
+}
+
+@Composable
 private fun MetricCell(label: String, value: String, sub: String, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     Column(modifier = modifier.padding(vertical = 2.dp)) {
         Text(label, color = cs.onSurfaceVariant, fontSize = 11.sp)
-        Text(value, color = cs.onSurface, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(value, color = cs.onSurface, fontSize = 19.sp, fontWeight = FontWeight.Bold)
         Text(sub, color = cs.onSurfaceVariant.copy(alpha = 0.8f), fontSize = 10.sp)
     }
 }
@@ -1069,25 +1177,8 @@ private fun StatusPill(text: String, color: Color) {
     Box(
         modifier = Modifier
             .background(color.copy(alpha = 0.12f), RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .padding(horizontal = 9.dp, vertical = 4.dp)
     ) {
-        Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun ProgressBar(progress: Float, color: Color, track: Color) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(8.dp)
-            .background(track, RoundedCornerShape(50))
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(progress.coerceIn(0f, 1f))
-                .height(8.dp)
-                .background(color, RoundedCornerShape(50))
-        )
+        Text(text, color = color, fontSize = 10.sp, fontWeight = FontWeight.Medium)
     }
 }

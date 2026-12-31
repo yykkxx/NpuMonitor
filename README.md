@@ -3,11 +3,14 @@
 一个原生 Android 监控 App：用 **Root 或 Shizuku** 读取高通内核暴露的 CDSP/Hexagon NPU 统计节点，在应用内和 **Scene 风格悬浮窗** 中实时显示 NPU 利用率、HMX/HVX/Q6、CDSP 频率，以及 CPU（整机 + 各核心）、GPU 占用与频率、内存、温度等系统占用，并提供多条历史曲线、本应用自身占用曲线与 CSV 导出。
 
 - **默认亮色主题，遵循 Material Design 3**；顶栏开关可切换亮/暗主题，悬浮窗同步换肤。
-- **进入应用自动开始监控**，无需手动点击“开始监控”（仍可手动停止）。
+- **进入应用自动开始监控**，并自动检测 Root 与 Shizuku / Sui 状态，无需手动点击“开始监控”。
+- **权限通道支持 Root 与 Shizuku / Sui**：Sui 是 Magisk 模块形态的 Shizuku 实现，App 通过同一套 Shizuku API 连接并在界面显示当前是 Shizuku 还是 Sui、root/shell 身份与授权状态。
+- **主界面紧凑布局**：顶部固定显示 NPU 核心状态量（NPU/HMX/HVX/Q6/CDSP/HMX 电源）与实时曲线；其余内容通过「概览 / 图表 / 控制」三个 Tab 切换。
+- **二次元风格自适应启动图标**：AI 生成的原创银发少女 + NPU 芯片图标（`icon_src/npu_icon.png` 为原图）。
 
 
 - 包名：`com.yykkxx.npumonitor`
-- 版本：`1.1.2`（versionCode 4）
+- 版本：`1.2.0`（versionCode 5）
 - 最低系统：Android 8.0（API 26），目标 API 34
 - 技术栈：Kotlin 1.9.22 + Jetpack Compose（Material3）+ 前台服务 + 原生 WindowManager 悬浮窗
 - 依赖权限：Root（`su`）或 Shizuku；悬浮窗权限；通知权限
@@ -47,10 +50,11 @@ debugfs 挂载点从 `/proc/mounts` 中按 `fstype=debugfs` 动态查找（默�
 
 ## 2. 功能
 
-### 主界面（Material 3）
-- **NPU 主卡片**：大号利用率百分比、进度条、HMX/HVX/Q6、CDSP 频率、HMX 频率/电源、LPM 次数、当前采样间隔与权限通道。
-- **CPU 各核心**：每个核心的利用率百分比、频率（GHz/MHz）及迷你进度条。
-- **系统占用**：CPU、GPU（含频率）、内存（百分比 + MB）、SoC 温度、电池温度、热区数量。
+### 主界面（Material 3，紧凑顶部 + 三个 Tab）
+- **顶部固定紧凑区**：NPU 利用率大数字、HMX/HVX/Q6/CDSP/HMX 电源一行核心状态量、NPU/HMX/HVX 迷你曲线、运行通道标签。
+- **概览 Tab**：自动检测出的 Root / Shizuku/Sui 权限状态、系统占用（CPU/GPU/内存/温度）、CPU 各核心、运行信息。
+- **图表 Tab**：完整历史曲线（NPU、Q6、系统占用、温度、本应用占用）。
+- **控制 Tab**：开始/停止、悬浮窗、采样间隔、权限通道、CSV 导出、备份/恢复、诊断、权限操作。
 - **历史曲线**：
   1. NPU 利用率曲线（NPU / HMX / HVX）
   2. Q6 标量负载曲线（KCPS）
@@ -77,9 +81,9 @@ debugfs 挂载点从 `/proc/mounts` 中按 `fstype=debugfs` 动态查找（默�
 
 ### 权限模型（Root 主通道 + Shizuku 备用通道）
 - **Root（默认优先）**：直接 `su -c` 执行采样脚本；支持 Magisk / KernelSU / APatch 识别（依据 `/data/adb/...` 目录）。
-- **Shizuku（备用）**：通过 Shizuku 13.1.5 API 创建远程 `sh` 进程执行同一脚本。Shizuku 若以 **root 身份** 启动，子进程以 root 运行，可读取 debugfs；若以 ADB 身份启动，可能因权限/SELinux 无法读取，此时请改用 Root 通道。
+- **Shizuku / Sui（备用）**：通过 Shizuku 13.1.5 API 创建远程 `sh` 进程执行同一脚本。Shizuku 若以 **root 身份** 启动，子进程以 root 运行，可读取 debugfs；若以 ADB 身份启动，可能因权限/SELinux 无法读取。Sui（Magisk 模块）直接提供同一套 Shizuku API，以 root 身份运行、开机即用，无需拉起独立服务；App 会自动识别 Sui 模块（`/data/adb/modules/sui`、`/data/adb/sui` 或 `rikka.sui` 包）并显示为「Sui 已连接 · root 身份」。
   - Shizuku 13.1.5 将 `newProcess` 设为 private，App 通过反射调用同库内私有静态方法，不受 Android 隐藏 API 限制。
-- **自动模式**：Root 已授权时走 Root；Root 不可用时回退 Shizuku；两者均不可用时给出明确错误提示。自动探测 Root 只做一次，避免后台每秒弹授权框；授权后请在界面点「检测 Root」刷新缓存。
+- **自动模式**：Root 已授权时优先 Root；否则优先已授权的 Shizuku/Sui；两者互为回退。打开 App 时自动检测 Root 与 Shizuku/Sui 状态（Root 只自动探测一次避免反复弹框；授权变化后可在「控制」页点「检测 Root」刷新）。
 - **Shizuku 授权**：点击「授权 Shizuku」触发 `Shizuku.requestPermission(1001)`，结果通过主线程回调刷新界面。
 
 ---
@@ -130,7 +134,7 @@ gradle :app:testDebugUnitTest :app:assembleRelease
 
 当前工作区已构建好：
 - `/workspace/NpuMonitor/app/build/outputs/apk/release/app-release.apk`
-- `/workspace/NpuMonitor-v1.1.2.apk`（发布用副本）
+- `/workspace/NpuMonitor-v1.2.0.apk`（发布用副本）
 
 签名（release，自签名）：
 - keystore：`keystore/npu-monitor.jks`，alias `npumonitor`，store/key 密码均为 `npumonitor`

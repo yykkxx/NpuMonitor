@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -304,4 +305,113 @@ fun historySeries(
     selector: (HistoryPoint) -> Float?
 ): ChartSeries {
     return ChartSeries(label = label, color = color, values = history.map { selector(it) })
+}
+
+/**
+ * 紧凑版迷你曲线（用于主界面顶部 NPU 卡片 / 悬浮窗风格），不显示坐标轴与统计。
+ */
+@Composable
+fun CompactLineChart(
+    series: List<ChartSeries>,
+    yMax: Float = 100f,
+    yMin: Float = 0f,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    val hasData = series.flatMap { it.values }.any { it != null }
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        if (!hasData) {
+            Text(
+                "等待采样数据…",
+                color = cs.onSurfaceVariant,
+                fontSize = 11.sp
+            )
+        } else {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val grid = cs.outlineVariant.copy(alpha = 0.45f)
+                for (i in 0..2) {
+                    val y = size.height * i / 2f
+                    drawLine(
+                        color = grid,
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 1f
+                    )
+                }
+                for (i in 0..4) {
+                    val x = size.width * i / 4f
+                    drawLine(
+                        color = grid.copy(alpha = 0.25f),
+                        start = Offset(x, 0f),
+                        end = Offset(x, size.height),
+                        strokeWidth = 1f
+                    )
+                }
+
+                val range = (yMax - yMin).coerceAtLeast(1f)
+                val n = series.maxOfOrNull { it.values.size }?.coerceAtLeast(1) ?: 1
+                series.forEachIndexed { index, s ->
+                    val values = s.values
+                    val linePath = Path()
+                    val fillPath = Path()
+                    var started = false
+                    var firstX = 0f
+                    var lastX = 0f
+                    var lastY = 0f
+                    for (i in values.indices) {
+                        val v = values[i]
+                        if (v != null) {
+                            val x = if (n <= 1) size.width / 2f else size.width * i / (n - 1).toFloat()
+                            val ratio = ((v - yMin) / range).coerceIn(0f, 1f)
+                            val y = size.height - ratio * size.height
+                            if (!started) {
+                                linePath.moveTo(x, y)
+                                fillPath.moveTo(x, y)
+                                firstX = x
+                                started = true
+                            } else {
+                                linePath.lineTo(x, y)
+                                fillPath.lineTo(x, y)
+                            }
+                            lastX = x
+                            lastY = y
+                        }
+                    }
+                    if (started) {
+                        if (index == 0) {
+                            fillPath.lineTo(lastX, size.height)
+                            fillPath.lineTo(firstX, size.height)
+                            fillPath.close()
+                            drawPath(
+                                path = fillPath,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        s.color.copy(alpha = 0.28f),
+                                        s.color.copy(alpha = 0.02f)
+                                    ),
+                                    startY = 0f,
+                                    endY = size.height
+                                )
+                            )
+                        }
+                        drawPath(
+                            path = linePath,
+                            color = s.color,
+                            style = Stroke(
+                                width = (if (index == 0) 2.2f else 1.3f).dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                        drawCircle(
+                            color = s.color,
+                            radius = 2.4.dp.toPx(),
+                            center = Offset(lastX, lastY)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

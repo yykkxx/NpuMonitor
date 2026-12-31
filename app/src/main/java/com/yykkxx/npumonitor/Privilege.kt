@@ -14,8 +14,10 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 提权通道管理：
- *   1) Root（su）：主通道，直接以 uid=0 执行读取脚本；
- *   2) Shizuku：备用通道，适合已通过 ADB / root 启动 Shizuku 服务的设备。
+ *   1) Root（su）：直接以 uid=0 执行读取脚本；
+ *   2) Shizuku / Sui：使用 Shizuku API。Sui 是 Magisk 模块形态的 Shizuku 实现，
+ *      对外暴露同一套 Shizuku API（Binder 由 system_server 转发），因此统一按
+ *      Shizuku API 调用，并在界面/诊断中显示当前连接的是 Shizuku 还是 Sui。
  *
  * 所有读取都通过同一条 shell 脚本批量完成，避免每秒多次拉起 su。
  */
@@ -34,8 +36,17 @@ object Privilege {
         val uidLine: String? = null,
         val manager: String = "未知",
         val selinux: String? = null,
+        val suiModule: Boolean = false,
         val raw: String = "",
         val checkedAt: Long = 0L
+    )
+
+    data class ShizukuState(
+        val binderAlive: Boolean = false,
+        val granted: Boolean = false,
+        val uid: Int? = null,
+        val provider: String = "",
+        val text: String = ""
     )
 
     private val rootCache = AtomicReference<RootInfo?>(null)
@@ -95,7 +106,7 @@ object Privilege {
     }
 
     // ------------------------------------------------------------------
-    // Shizuku
+    // Shizuku / Sui（同一套 Shizuku API）
     // ------------------------------------------------------------------
     fun isShizukuBinderAlive(): Boolean = try {
         Shizuku.pingBinder()
@@ -111,40 +122,82 @@ object Privilege {
         false
     }
 
-    fun shizukuSummary(): String {
+    /** 是否检测到 Sui（Magisk 模块或 rikka.sui 包）。 */
+    fun isSuiPresent(context: Context?): Boolean {
+        val cached = rootCache.get()
+        if (cached?.suiModule == true) return true
+        if (context != null) {
+            try {
+                val pm = context.applicationContext.packageManager
+                pm.getPackageInfo("rikka.sui", 0)
+                return true
+            } catch (_: Throwable) {
+            }
+        }
+        return false
+    }
+
+    fun shizukuState(context: Context? = null): ShizukuState {
         return try {
             if (!Shizuku.pingBinder()) {
-                "Shizuku：服务未运行（请先启动 Shizuku）"
-            } else if (hasShizukuPermission()) {
-                "Shizuku：已连接且已授权"
-            } else {
-                "Shizuku：已连接，尚未授权"
+                return ShizukuState(
+                    binderAlive = false,
+                    granted = false,
+                    uid = null,
+                    provider = "",
+                    text = "Shizuku/Sui：未连接（服务未运行或未安装）"
+                )
             }
+            val granted = hasShizukuPermission()
+            val uid = try { Shizuku.getUid() } catch (_: Throwable) { null }
+            val provider = if (isSuiPresent(context)) "Sui" else "Shizuku"
+            val identity = when (uid) {
+                0 -> "root 身份"
+                2000 -> "shell 身份"
+                null -> "身份未知"
+                else -> "uid $uid"
+            }
+            val permText = if (granted) "已授权" else "未授权"
+            ShizukuState(
+                binderAlive = true,
+                granted = granted,
+                uid = uid,
+                provider = provider,
+                text = "Shizuku/Sui：$provider 已连接 · $identity · $permText"
+            )
         } catch (t: Throwable) {
-            "Shizuku：状态异常（${t.message ?: t.javaClass.simpleName}）"
+            ShizukuState(
+                binderAlive = false,
+                granted = false,
+                uid = null,
+                provider = "",
+                text = "Shizuku/Sui：状态异常（${t.message ?: t.javaClass.simpleName}）"
+            )
         }
     }
 
+    fun shizukuSummary(context: Context? = null): String = shizukuState(context).text
+
     fun runShizuku(cmd: String, timeoutMs: Long = 5000L): ExecResult {
         if (!isShizukuBinderAlive()) {
-            return ExecResult(false, "", "Shizuku 服务未运行", "shizuku")
+            return ExecResult(false, "", "Shizuku/Sui 服务未运行", "shizuku")
         }
         if (!hasShizukuPermission()) {
-            return ExecResult(false, "", "Shizuku 尚未授权", "shizuku")
+            return ExecResult(false, "", "Shizuku/Sui 尚未授权", "shizuku")
         }
         return try {
             val p = newShizukuProcess(cmd)
-                ?: return ExecResult(false, "", "当前 Shizuku 版本不支持创建远程进程", "shizuku")
+                ?: return ExecResult(false, "", "当前 Shizuku/Sui 版本不支持创建远程进程", "shizuku")
             try { p.outputStream.close() } catch (_: Throwable) {}
             execProcess(p, timeoutMs).copy(backend = "shizuku")
         } catch (t: Throwable) {
-            ExecResult(false, "", "Shizuku 执行失败：${t.message ?: t.javaClass.simpleName}", "shizuku")
+            ExecResult(false, "", "Shizuku/Sui 执行失败：${t.message ?: t.javaClass.simpleName}", "shizuku")
         }
     }
 
     /**
      * Shizuku 13.1.5 把 newProcess 设为 private（仅内部使用），这里通过反射调用
-     * 同一个库内的私有静态方法取回 ShizukuRemoteProcess。Shizuku 是普通应用依赖，
+     * 同一个库内的私有静态方法取回 ShizukuRemoteProcess。Shizuku/Sui 是普通应用依赖，
      * 不受 Android 隐藏 API 限制。
      */
     private val newProcessMethod by lazy {
@@ -171,6 +224,7 @@ object Privilege {
     // ------------------------------------------------------------------
     // Root 探测
     // ------------------------------------------------------------------
+    @Synchronized
     private fun refreshRootBlocking(): RootInfo {
         val cmd = buildString {
             appendLine("id 2>&1")
@@ -180,6 +234,8 @@ object Privilege {
             appendLine("getenforce 2>/dev/null")
             appendLine("echo __MGR__")
             appendLine("ls -d /data/adb/magisk /data/adb/ksu /data/adb/ap /data/adb/modules 2>/dev/null")
+            appendLine("echo __SUI__")
+            appendLine("ls -d /data/adb/modules/sui /data/adb/sui 2>/dev/null")
             appendLine("echo __END__")
         }
         val r = runRoot(cmd, 7000)
@@ -196,6 +252,10 @@ object Privilege {
         val suPath = block("SU").lineSequence().firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
         val selinux = block("SEL").lineSequence().firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
         val mgr = block("MGR")
+        val suiBlock = block("SUI")
+        val sui = suiBlock.isNotEmpty() ||
+            mgr.contains("/data/adb/modules/sui") ||
+            mgr.contains("/data/adb/sui")
         val manager = when {
             mgr.contains("/data/adb/magisk") -> "Magisk"
             mgr.contains("/data/adb/ksu") -> "KernelSU"
@@ -209,6 +269,7 @@ object Privilege {
             uidLine = idLine,
             manager = manager,
             selinux = selinux,
+            suiModule = sui,
             raw = text.trim(),
             checkedAt = System.currentTimeMillis()
         )
@@ -217,8 +278,18 @@ object Privilege {
         return info
     }
 
+    /** 强制重新检测 Root（用户点击“检测 Root”时调用，可能弹出授权框）。 */
     suspend fun refreshRoot(): RootInfo = withContext(Dispatchers.IO) {
         refreshRootBlocking()
+    }
+
+    /** 自动检测：若已有缓存直接复用，避免启动时重复弹 su 授权框。 */
+    fun ensureRootBlocking(): RootInfo = synchronized(this) {
+        rootCache.get() ?: refreshRootBlocking()
+    }
+
+    suspend fun ensureRoot(): RootInfo = withContext(Dispatchers.IO) {
+        ensureRootBlocking()
     }
 
     fun cachedRoot(): RootInfo? = rootCache.get()
@@ -235,10 +306,10 @@ object Privilege {
     }
 
     private fun runAuto(cmd: String): ExecResult {
-        // 只自动探测一次 root；之后由用户在界面点击“检测 Root”刷新，避免反复弹授权框
-        val info = rootCache.get() ?: refreshRootBlocking()
+        val cached = rootCache.get()
 
-        if (info.granted) {
+        // 1) 已确认 Root 可用：优先 Root
+        if (cached?.granted == true) {
             val r = runRoot(cmd)
             if (r.ok) return r
             if (hasShizukuPermission()) {
@@ -248,28 +319,35 @@ object Privilege {
             return r
         }
 
+        // 2) 已授权 Shizuku / Sui：先走 Shizuku API（Sui 以 root 运行时同样是 uid 0）
         if (hasShizukuPermission()) {
             val s = runShizuku(cmd)
             if (s.ok) return s
-            // Shizuku 失败时再试一次 root（可能刚授权）
-            val r = runRoot(cmd)
-            if (r.ok) {
-                rootCache.set(info.copy(granted = true, checkedAt = System.currentTimeMillis()))
-                return r
+            val info = ensureRootBlocking()
+            if (info.granted) {
+                val r = runRoot(cmd)
+                if (r.ok) return r
             }
             return s
         }
 
-        // 都不可用：尝试一次 root（可能弹出授权框）
-        val r = runRoot(cmd)
-        if (r.ok) {
-            rootCache.set(info.copy(granted = true, checkedAt = System.currentTimeMillis()))
-            return r
+        // 3) 尚未探测过 Root：自动探测一次（可能弹出 su 授权框）
+        val info = cached ?: ensureRootBlocking()
+        if (info.granted) {
+            val r = runRoot(cmd)
+            if (r.ok) return r
         }
+
+        // 4) 若期间刚完成 Shizuku / Sui 授权，再试一次
+        if (hasShizukuPermission()) {
+            val s = runShizuku(cmd)
+            if (s.ok) return s
+        }
+
         return ExecResult(
             false,
             "",
-            "Root 未授权且 Shizuku 不可用。请在应用内点击「检测 Root」或启动并授权 Shizuku。",
+            "Root 未授权且 Shizuku/Sui 不可用。请在应用内点击「检测 Root」，或启动 Shizuku/Sui 并完成授权。",
             "none"
         )
     }
@@ -282,19 +360,20 @@ object Privilege {
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date())
         sb.appendLine("===== NPU 监视器诊断报告 =====")
         sb.appendLine("时间: $time")
-        sb.appendLine("应用: ${context.packageName} v1.1.2")
+        sb.appendLine("应用: ${context.packageName} v1.2.0")
         sb.appendLine("机型: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         sb.appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
-        sb.appendLine("root 检测: ${rootCache.get()?.let { "已授权=${it.granted}, 管理器=${it.manager}, su=${it.suPath}, SELinux=${it.selinux}" } ?: "尚未检测"}")
-        sb.appendLine("Shizuku: ${shizukuSummary()}")
+        sb.appendLine("root 检测: ${rootCache.get()?.let { "已授权=${it.granted}, 管理器=${it.manager}, su=${it.suPath}, SELinux=${it.selinux}, Sui模块=${it.suiModule}" } ?: "尚未检测"}")
+        val shizuku = shizukuState(context)
+        sb.appendLine("Shizuku/Sui: ${shizuku.text}（provider=${shizuku.provider}, uid=${shizuku.uid}, 授权=${shizuku.granted}）")
         sb.appendLine("debugfs 挂载点: ${Sampler.findDebugfs()}")
         val node = "${Sampler.findDebugfs()}/sysmon_subsystem_stats/master_cdsp_stats"
         sb.appendLine("目标节点: $node")
         val prefs = Prefs(context)
-        sb.appendLine("偏好: interval=${prefs.intervalMs}ms, backend=${prefs.backend}, overlay=${prefs.showOverlay}")
+        sb.appendLine("偏好: interval=${prefs.intervalMs}ms, backend=${prefs.backend}, overlay=${prefs.showOverlay}, dark=${prefs.darkMode}")
 
         val root = refreshRootBlocking()
-        sb.appendLine("Root 复检: granted=${root.granted}, uid=${root.uidLine}, su=${root.suPath}, manager=${root.manager}, selinux=${root.selinux}")
+        sb.appendLine("Root 复检: granted=${root.granted}, uid=${root.uidLine}, su=${root.suPath}, manager=${root.manager}, selinux=${root.selinux}, suiModule=${root.suiModule}")
         if (!root.granted) {
             sb.appendLine("Root 原始输出: ${root.raw.take(400)}")
             lastRootError?.let { sb.appendLine("Root 错误: $it") }

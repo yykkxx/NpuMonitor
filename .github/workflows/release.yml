@@ -35,5 +35,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: NPU 监视器 ${{ github.ref_name }}
-          body_path: RELEASE_NOTES_v1.1.2.md
+          body_path: RELEASE_NOTES_v1.2.0.md
           files: app/build/outputs/apk/release/app-release.apk
