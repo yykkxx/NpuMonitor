@@ -85,5 +85,6 @@ data class MonitorState(
     val updatedAt: Long = 0L,
     val overlayVisible: Boolean = false,
     val history: List<HistoryPoint> = emptyList(),
-    val sampleCount: Int = 0
+    val sampleCount: Int = 0,
+    val currentIntervalMs: Long = 0L
 )

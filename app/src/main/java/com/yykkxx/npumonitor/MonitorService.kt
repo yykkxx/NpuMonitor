@@ -131,14 +131,20 @@ class MonitorService : Service() {
 
     private fun startLoop() {
         job = scope.launch {
+            var prevUtil: Int? = null
+            var prevQ6: Int? = null
             while (isActive) {
                 val begin = SystemClock.elapsedRealtime()
+                var curUtil: Int? = null
+                var curQ6: Int? = null
                 try {
                     val script = Sampler.buildScript()
                     val res = Privilege.run(script, prefs.backend)
                     if (res.ok) {
                         val parsed = Sampler.parse(res.stdout)
                         val (appCpu, appMem) = OwnUsage.sample()
+                        curUtil = parsed.npu.utilPct
+                        curQ6 = parsed.npu.q6Kcps
                         MonitorRepository.onSample(
                             res.backend,
                             parsed.copy(appCpuPct = appCpu, appMemMb = appMem)
@@ -157,9 +163,37 @@ class MonitorService : Service() {
                 }
 
                 val elapsed = SystemClock.elapsedRealtime() - begin
-                val waitMs = (prefs.intervalMs - elapsed).coerceAtLeast(100L)
+                val requested = prefs.intervalMs
+                val target = if (requested <= 0L) {
+                    dynamicIntervalMs(prevUtil, curUtil, prevQ6, curQ6)
+                } else {
+                    requested
+                }
+                MonitorRepository.setCurrentInterval(target)
+                prevUtil = curUtil
+                prevQ6 = curQ6
+                val waitMs = (target - elapsed).coerceAtLeast(60L)
                 delay(waitMs)
             }
+        }
+    }
+
+    /**
+     * 动态采样率：负载高或变化剧烈时提到 200ms，中等 500ms，空闲 1s。
+     */
+    private fun dynamicIntervalMs(
+        prevUtil: Int?,
+        curUtil: Int?,
+        prevQ6: Int?,
+        curQ6: Int?
+    ): Long {
+        val utilJump = if (prevUtil != null && curUtil != null) kotlin.math.abs(curUtil - prevUtil) else 0
+        val q6Jump = if (prevQ6 != null && curQ6 != null) kotlin.math.abs(curQ6 - prevQ6) else 0
+        return when {
+            curUtil == null -> 1000L
+            curUtil >= 50 || utilJump >= 10 || q6Jump >= 800 -> 200L
+            curUtil >= 15 || utilJump >= 5 || q6Jump >= 300 -> 500L
+            else -> 1000L
         }
     }
 

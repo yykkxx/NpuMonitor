@@ -12,7 +12,7 @@ object MonitorRepository {
     private val _state = MutableStateFlow(MonitorState())
     val state: StateFlow<MonitorState> = _state.asStateFlow()
 
-    private const val MAX_HISTORY = 180
+    private const val MAX_HISTORY = 300
 
     @Synchronized
     fun onSample(backend: String, sample: Sample) {
@@ -71,6 +71,11 @@ object MonitorRepository {
             running = running,
             backend = backend ?: if (running) old.backend else null
         )
+    }
+
+    @Synchronized
+    fun setCurrentInterval(ms: Long) {
+        _state.value = _state.value.copy(currentIntervalMs = ms)
     }
 
     @Synchronized

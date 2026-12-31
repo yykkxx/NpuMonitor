@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
@@ -61,7 +62,8 @@ fun LineChartCard(
     decimals: Int = 0,
     primaryFill: Boolean = true,
     extraLine: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    chartHeight: Dp = 150.dp
 ) {
     val cs = MaterialTheme.colorScheme
     val allValues = series.flatMap { it.values }.filterNotNull()
@@ -174,7 +176,7 @@ fun LineChartCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(150.dp),
+                        .height(chartHeight),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(
@@ -195,7 +197,7 @@ fun LineChartCard(
                     Canvas(
                         modifier = Modifier
                             .weight(1f)
-                            .height(140.dp)
+                            .height(chartHeight)
                     ) {
                         val grid = cs.outlineVariant.copy(alpha = 0.55f)
                         val gridSoft = cs.outlineVariant.copy(alpha = 0.28f)

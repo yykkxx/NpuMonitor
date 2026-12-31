@@ -431,6 +431,12 @@ private fun MonitorApp() {
         val latestAppMem = hist.lastOrNull { it.appMemMb != null }?.appMemMb
         val latestAppCpu = hist.lastOrNull { it.appCpuPct != null }?.appCpuPct
         val shizukuState = remember(shizukuText) { Privilege.shizukuState(ctx) }
+        val effInterval = state.currentIntervalMs
+        val intervalText = if (intervalMs <= 0L) {
+            if (effInterval > 0L) "动态·${effInterval}ms" else "动态"
+        } else {
+            "${intervalMs}ms"
+        }
 
         Surface(modifier = Modifier.fillMaxSize(), color = cs.background) {
             Column(
@@ -546,6 +552,14 @@ private fun MonitorApp() {
                                     fontSize = 9.sp
                                 )
                             }
+                            Text(
+                                "HMXclk ${npu.hmxClkKhz?.let { "${it / 1000}M" } ?: "—"} · LPM ${npu.lpmCount ?: "—"} · 间隔 $intervalText · ${hist.size}/300 点",
+                                color = cs.onSurfaceVariant,
+                                fontSize = 9.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(4.dp))
                             CompactLineChart(
                                 series = listOf(
                                     historySeries(hist, "NPU", cNpu) { it.npuPct?.toFloat() },
@@ -553,7 +567,7 @@ private fun MonitorApp() {
                                     historySeries(hist, "HVX", cHvx) { it.hvxPct?.toFloat() }
                                 ),
                                 yMax = 100f,
-                                modifier = Modifier.fillMaxWidth().height(76.dp)
+                                modifier = Modifier.fillMaxWidth().height(72.dp)
                             )
 
                             if (state.error != null) {
@@ -693,13 +707,13 @@ private fun MonitorApp() {
                             InfoRow("设备", "${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
                             InfoRow("系统", "Android ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}")
                             InfoRow("数据节点", "${Sampler.findDebugfs()}/sysmon_subsystem_stats/master_cdsp_stats")
-                            InfoRow("历史窗口", "${hist.size} 点 / 最多 180 点 · 采样 ${state.sampleCount} 次")
+                            InfoRow("历史窗口", "${hist.size} 点 / 最多 300 点 · 采样 ${state.sampleCount} 次")
                             InfoRow(
                                 "本应用占用",
                                 "CPU ${latestAppCpu?.let { String.format(Locale.US, "%.2f%%", it) } ?: "—"} · " +
                                     "内存 ${latestAppMem?.let { String.format(Locale.US, "%.1f MB", it) } ?: "—"}"
                             )
-                            InfoRow("采样间隔", "${intervalMs / 1000.0}".trimEnd('0').trimEnd('.') + " 秒")
+                            InfoRow("采样间隔", intervalText)
                             InfoRow(
                                 "HMX 详细",
                                 "频率 ${npu.hmxClkKhz?.let { "${it / 1000} MHz" } ?: "—"} · LPM 进入 ${npu.lpmCount ?: "—"} 次"
@@ -717,7 +731,31 @@ private fun MonitorApp() {
                             ),
                             yMax = 100f,
                             unit = "%",
-                            decimals = 0
+                            decimals = 0,
+                            chartHeight = 170.dp
+                        )
+
+                        Spacer(Modifier.height(10.dp))
+
+                        // CPU 各核心曲线（动态列数，最多展示 8 核）
+                        val coreCount = maxOf(
+                            1,
+                            hist.maxOfOrNull { it.corePct.size } ?: 0
+                        ).coerceAtMost(8)
+                        val coreColors = listOf(cNpu, cHmx, cHvx, cWarm, cCool, cRose, Color(0xFF7CB342), Color(0xFFFF7043))
+                        LineChartCard(
+                            title = "CPU 各核心曲线",
+                            subtitle = "core0…core${coreCount - 1} 利用率",
+                            series = (0 until coreCount).map { i ->
+                                historySeries(hist, "CPU$i", coreColors[i % coreColors.size]) { p ->
+                                    p.corePct.getOrNull(i)
+                                }
+                            },
+                            yMax = 100f,
+                            unit = "%",
+                            decimals = 0,
+                            primaryFill = false,
+                            chartHeight = 130.dp
                         )
 
                         Spacer(Modifier.height(10.dp))
@@ -730,7 +768,32 @@ private fun MonitorApp() {
                             yMax = max(1000f, ceil(q6Peak / 1000f) * 1000f),
                             unit = " KCPS",
                             decimals = 0,
-                            extraLine = "峰值 ${q6Peak} KCPS"
+                            extraLine = "峰值 ${q6Peak} KCPS",
+                            chartHeight = 110.dp
+                        )
+
+                        Spacer(Modifier.height(10.dp))
+
+                        // 频率曲线：CDSP / HMX / GPU
+                        val freqMax = maxOf(
+                            1000f,
+                            hist.flatMap { listOfNotNull(it.cdspKhz, it.hmxClkHz) }
+                                .maxOrNull()?.let { (it / 1000f).coerceAtLeast(0f) } ?: 0f,
+                            hist.mapNotNull { it.gpuMhz }.maxOrNull()?.toFloat() ?: 0f
+                        )
+                        LineChartCard(
+                            title = "频率曲线",
+                            subtitle = "CDSP / HMX / GPU（MHz）",
+                            series = listOf(
+                                historySeries(hist, "CDSP", cNpu) { it.cdspKhz?.let { v -> v / 1000f } },
+                                historySeries(hist, "HMX", cHmx) { it.hmxClkHz?.let { v -> v / 1000f } },
+                                historySeries(hist, "GPU", cCool) { it.gpuMhz?.toFloat() }
+                            ),
+                            yMax = max(1000f, ceil(freqMax / 500f) * 500f),
+                            unit = " MHz",
+                            decimals = 0,
+                            primaryFill = false,
+                            chartHeight = 120.dp
                         )
 
                         Spacer(Modifier.height(10.dp))
@@ -745,7 +808,8 @@ private fun MonitorApp() {
                             ),
                             yMax = 100f,
                             unit = "%",
-                            decimals = 0
+                            decimals = 0,
+                            chartHeight = 120.dp
                         )
 
                         Spacer(Modifier.height(10.dp))
@@ -761,7 +825,8 @@ private fun MonitorApp() {
                             yMax = max(50f, ceil(tempPeak / 10f) * 10f + 5f),
                             unit = "°C",
                             decimals = 1,
-                            extraLine = "峰值 ${String.format(Locale.US, "%.1f", tempPeak)}°C"
+                            extraLine = "峰值 ${String.format(Locale.US, "%.1f", tempPeak)}°C",
+                            chartHeight = 110.dp
                         )
 
                         Spacer(Modifier.height(10.dp))
@@ -773,7 +838,8 @@ private fun MonitorApp() {
                             yMax = 100f,
                             unit = "%",
                             decimals = 2,
-                            extraLine = "内存 ${latestAppMem?.let { String.format(Locale.US, "%.1f MB", it) } ?: "—"}"
+                            extraLine = "内存 ${latestAppMem?.let { String.format(Locale.US, "%.1f MB", it) } ?: "—"}",
+                            chartHeight = 110.dp
                         )
                     } else {
                         // ---------------- 控制 ----------------
@@ -815,7 +881,7 @@ private fun MonitorApp() {
                             Text("采样间隔", color = cs.onSurfaceVariant, fontSize = 12.sp)
                             Spacer(Modifier.height(6.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(500L to "0.5s", 1000L to "1s", 2000L to "2s", 5000L to "5s").forEach { (ms, label) ->
+                                listOf(0L to "动态", 200L to "0.2s", 500L to "0.5s", 1000L to "1s").forEach { (ms, label) ->
                                     FilterChip(
                                         selected = intervalMs == ms,
                                         onClick = {
@@ -830,6 +896,28 @@ private fun MonitorApp() {
                                     )
                                 }
                             }
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(2000L to "2s", 5000L to "5s").forEach { (ms, label) ->
+                                    FilterChip(
+                                        selected = intervalMs == ms,
+                                        onClick = {
+                                            intervalMs = ms
+                                            prefs.intervalMs = ms
+                                        },
+                                        label = { Text(label, fontSize = 12.sp) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = cs.primaryContainer,
+                                            selectedLabelColor = cs.onPrimaryContainer
+                                        )
+                                    )
+                                }
+                            }
+                            Text(
+                                "动态模式：NPU ≥50% 或跳变 ≥10% 时 0.2s；≥15% 或跳变 ≥5% 时 0.5s；空闲 1s。",
+                                color = cs.onSurfaceVariant,
+                                fontSize = 10.sp
+                            )
 
                             Spacer(Modifier.height(10.dp))
                             Text("权限通道", color = cs.onSurfaceVariant, fontSize = 12.sp)
