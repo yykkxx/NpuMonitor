@@ -10,7 +10,7 @@
 
 - 目标设备：OnePlus 13 / 骁龙 8 Elite (SM8750) / Android 15+，包名 `com.yykkxx.npumonitor`
 - 仓库：https://github.com/yykkxx/NpuMonitor
-- 当前版本：**1.4.3（versionCode 12）**
+- 当前版本：**1.5.0（versionCode 13）**
 - 技术栈：Kotlin + Jetpack Compose + **Material Design 3**（默认亮色，可切暗色），minSdk 26 / targetSdk 34，AGP 8.3.1，Gradle 8.4，JDK 17
 
 ## 2. 构建环境（沙箱内已装好，直接可用）
@@ -41,7 +41,7 @@ cd /workspace/NpuMonitor
 | `ShellSession.kt` | **守护采样进程**：`start(backend, script)` 只起一次 `su -c` 或 Shizuku 远程 shell，读取线程逐行喂给 `MarkerBlockReader`，按 `@@BEGIN@@ … @@SAMPLE_END@@` 切块回调 |
 | `MonitorService.kt` | 前台服务：`monitorLoop()` 主循环、`ensureSession()` 维护守护进程（动态模式下按负载重建间隔）、`handleDaemonBlock()` 解析提交、`oneShotCycle()` 逐次采样回退、`dynamicIntervalMs()`、健康检查（9s 首包 / 7s 心跳）、通知（点击开关悬浮窗） |
 | `MonitorRepository.kt` | 全局 `StateFlow<MonitorState>`，保留最近 300 个 `HistoryPoint` |
-| `MainActivity.kt` | 全部 Compose UI：顶部紧凑 NPU 面板 + 「概览 / 图表 / 控制」三 Tab；自动开始监控、自动检测权限、自动检查更新、CSV 导出、备份恢复、诊断 |
+| `MainActivity.kt` | 全部 Compose UI：顶栏（标题 + 悬浮窗/主题圆形图标按钮）+ 圆环仪表主状态卡 + 底部三栏 NavigationBar（概览 / 图表 / 控制）；自绘图标 `OverlayGlyph / ThemeGlyph / NavGlyph`；自动开始监控、自动检测权限、自动检查更新、CSV 导出、备份恢复、诊断 |
 | `Charts.kt` | `LineChartCard`（带刻度/峰值/均值/填充）、`CompactLineChart`（紧凑迷你曲线）、`historySeries()` |
 | `SparklineView.kt` | 悬浮窗用的轻量自定义 View 曲线（不依赖 Compose） |
 | `OverlayManager.kt` | `TYPE_APPLICATION_OVERLAY` 悬浮窗，纯 View 构建；窗口宽度必须写成**像素值 = 屏宽 × 30%**（`WindowManager.LayoutParams.width` 不能用 `WRAP_CONTENT`，否则 MATCH_PARENT 子视图会被按屏宽测量撑满屏幕），折叠态仅标题 + 大数字 + 22dp 曲线，展开显示系统/温度迷你曲线；250ms 节流刷新 |
@@ -60,7 +60,7 @@ cd /workspace/NpuMonitor
 - **温度**：守护脚本每 10 轮才扫 `/sys/class/thermal`，缺失时 `Sampler.lastTemps` 复用上一轮，保证曲线连续。
 - **节流**：悬浮窗 250ms、通知 1s；通知主体点击 = 开关悬浮窗（`ACTION_TOGGLE_OVERLAY`）。
 - **自动更新**：启动后 1.5s 静默检查；下载后必须通过包名 + 版本 + 签名校验才安装。发版必须同步改 `update.json`。
-- **主题**：默认亮色 Material 3，顶栏开关切暗色，悬浮窗 `recreate()` 同步换肤；颜色一律取 `MaterialTheme.colorScheme`，不写死色值。
+- **主题**：默认亮色 Material 3，顶栏圆形按钮切暗色，悬浮窗 `recreate()` 同步换肤；颜色一律取 `MaterialTheme.colorScheme`，不写死色值。卡片统一 `Card` + `shapes.extraLarge` + `surfaceContainerLow` + 淡描边；`LightColors/DarkColors` 已显式定义 surfaceContainer* 系列，不要删。
 
 ## 5. 改动的同步清单（每次发版）
 
@@ -108,7 +108,7 @@ rm -f /tmp/.gh_token
 - **改悬浮窗尺寸/内容**：只改 `OverlayManager.kt`（宽度在 `showInternal()` 的 `cardW = (screenW * 0.30f)…`，高度在各控件 `LayoutParams` 与 `topMargin`）。
 - **改采样策略**：`MonitorService.dynamicIntervalMs()` 与 `Prefs.intervalMs` 范围、`MainActivity` 的 `SegmentedButton` 选项、`README` 说明。
 - **检查更新/镜像**：`UpdateChecker.kt` 顶部 URL 常量与 `mirrorUrls()`；`update.json` 同步。
-- **UI 风格**：全部在 `MainActivity.kt` 的 `MonitorApp()` 与 `SectionCard()`；图表在 `Charts.kt`。
+- **UI 风格**：全部在 `MainActivity.kt` 的 `MonitorApp()` 与复用组件（`SectionCard / CompactMetric / StatusPill / InfoRow / NpuRing / NavGlyph / ThemeGlyph / RoundIconButton`）；图表卡在 `Charts.kt`。当前布局：顶栏 → 主状态卡 → 更新横幅 → 可滚动内容区 → 底部 `NavigationBar`，外层 Column 不要再加 `navigationBarsPadding`（交由 NavigationBar 自己处理）。
 
 ## 9. 交付时的固定动作
 

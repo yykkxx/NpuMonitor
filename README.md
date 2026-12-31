@@ -9,13 +9,13 @@
 - **默认亮色主题，遵循 Material Design 3**；顶栏开关可切换亮/暗主题，悬浮窗同步换肤。
 - **进入应用自动开始监控**，并自动检测 Root 与 Shizuku / Sui 状态，无需手动点击“开始监控”。
 - **权限通道支持 Root 与 Shizuku / Sui**：Sui 是 Magisk 模块形态的 Shizuku 实现，App 通过同一套 Shizuku API 连接并在界面显示当前是 Shizuku 还是 Sui、root/shell 身份与授权状态。
-- **主界面紧凑布局**：顶部固定显示 NPU 核心状态量（NPU/HMX/HVX/Q6/CDSP/HMX 电源）与实时曲线；其余内容通过「概览 / 图表 / 控制」三个 Tab 切换。
+- **主界面紧凑布局（参考 KernelSU / BakaSU）**：顶部大标题 + 右上角圆形图标按钮（悬浮窗 / 主题切换）；固定主状态卡为圆环仪表 + 5 个指标块 + 迷你曲线；底部三栏 NavigationBar 切换「概览 / 图表 / 控制」，卡片统一 extraLarge 圆角、M3 色调表面与淡描边。
 - **二次元风格自适应启动图标**：原创二次元少女 + NPU 芯片线稿图标（`icon_src/npu_icon.png` 为原图，README 顶部展示）。
 - **自动检测并更新**：启动后自动检查 `update.json`（GitHub raw / jsDelivr / gh-proxy / ghfast 镜像）与 GitHub Releases API；发现新版本自动从 GitHub 或镜像下载，校验包名、版本与签名后调起系统安装器。也可在「控制」Tab 手动检查/安装。需要网络与「安装未知应用」权限。
 
 
 - 包名：`com.yykkxx.npumonitor`
-- 版本：`1.2.0`（versionCode 5）
+- 版本：`1.5.0`（versionCode 13）
 - 最低系统：Android 8.0（API 26），目标 API 34
 - 技术栈：Kotlin 1.9.22 + Jetpack Compose（Material3）+ 前台服务 + 原生 WindowManager 悬浮窗
 - 依赖权限：Root（`su`）或 Shizuku；悬浮窗权限；通知权限
@@ -55,11 +55,14 @@ debugfs 挂载点从 `/proc/mounts` 中按 `fstype=debugfs` 动态查找（默�
 
 ## 2. 功能
 
-### 主界面（Material 3，紧凑顶部 + 三个 Tab）
-- **顶部固定紧凑区**：NPU 利用率大数字、HMX/HVX/Q6/CDSP/HMX 电源一行核心状态量、NPU/HMX/HVX 迷你曲线、运行通道标签。
-- **概览 Tab**：自动检测出的 Root / Shizuku/Sui 权限状态、系统占用（CPU/GPU/内存/温度）、CPU 各核心、运行信息。
-- **图表 Tab**：完整历史曲线（NPU、Q6、系统占用、温度、本应用占用）。
-- **控制 Tab**：开始/停止、悬浮窗、采样间隔、权限通道、CSV 导出、备份/恢复、诊断、权限操作。
+### 主界面（Material 3 · KernelSU / BakaSU 风格）
+- **顶部**：24sp 大标题「NPU 监视器」+ 副标题；右上角两个 36dp 圆形图标按钮（悬浮窗开关、亮/暗主题切换），自绘图标不依赖图标库。
+- **主状态卡（固定）**：68dp 圆环仪表（NPU 利用率、进度弧）、状态胶囊（Root / Shizuku / Sui + 当前采样间隔）、HMX/HVX/Q6/CDSP/电源 5 个指标块、NPU/HMX/HVX 迷你曲线。
+- **底部导航栏**：三栏 NavigationBar（概览 / 图表 / 控制），带自绘图标与 M3 选中指示器。
+- **概览**：Root / Shizuku/Sui 权限状态、系统占用（CPU/GPU/内存/温度）、CPU 各核心卡片、运行信息（右对齐值）。
+- **图表**：NPU、CPU 各核心、Q6、频率、系统占用、温度、本应用占用共 7 张曲线卡片。
+- **控制**：应用更新、开始/停止监控、悬浮窗、采样间隔、权限通道、导出 CSV、备份/恢复、诊断、权限操作。
+- **配色**：补齐 M3 `surfaceContainerLowest…Highest / surfaceDim / surfaceBright / surfaceTint` 角色，卡片（surfaceContainerLow）与背景层次协调，亮/暗双主题均如此。
 - **历史曲线**：
   1. NPU 利用率曲线（NPU / HMX / HVX）
   2. Q6 标量负载曲线（KCPS）
@@ -139,7 +142,7 @@ gradle :app:testDebugUnitTest :app:assembleRelease
 
 当前工作区已构建好：
 - `/workspace/NpuMonitor/app/build/outputs/apk/release/app-release.apk`
-- `/workspace/NpuMonitor-v1.2.0.apk`（发布用副本）
+- `/workspace/NpuMonitor-v1.5.0.apk`（发布用副本）
 
 签名（release，自签名）：
 - keystore：`keystore/npu-monitor.jks`，alias `npumonitor`，store/key 密码均为 `npumonitor`

@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,7 +45,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.SegmentedButton
@@ -54,11 +52,11 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -75,7 +73,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -88,6 +85,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -138,7 +136,15 @@ private val LightColors = lightColorScheme(
     error = Color(0xFFB3261E),
     onError = Color.White,
     errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002)
+    onErrorContainer = Color(0xFF410002),
+    surfaceDim = Color(0xFFD7E2EA),
+    surfaceBright = Color(0xFFF9FCFF),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFF0F5FA),
+    surfaceContainerHigh = Color(0xFFEAF1F7),
+    surfaceContainerHighest = Color(0xFFE3EBF2),
+    surfaceTint = Color(0xFF00658F)
 )
 
 private val DarkColors = darkColorScheme(
@@ -165,7 +171,15 @@ private val DarkColors = darkColorScheme(
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6)
+    onErrorContainer = Color(0xFFFFDAD6),
+    surfaceDim = Color(0xFF0B0F14),
+    surfaceBright = Color(0xFF2B3A48),
+    surfaceContainerLowest = Color(0xFF080C10),
+    surfaceContainerLow = Color(0xFF141D26),
+    surfaceContainer = Color(0xFF18222C),
+    surfaceContainerHigh = Color(0xFF1E2A35),
+    surfaceContainerHighest = Color(0xFF253340),
+    surfaceTint = Color(0xFF7FD4F5)
 )
 
 private data class UpdateUiState(
@@ -556,124 +570,111 @@ private fun MonitorApp() {
 
         Surface(modifier = Modifier.fillMaxSize(), color = cs.background) {
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .navigationBarsPadding()
+                modifier = Modifier.fillMaxSize()
             ) {
-                // ================= 顶部固定区：标题 + 紧凑 NPU 面板 =================
-                Column(Modifier.padding(horizontal = 16.dp).padding(top = 10.dp)) {
+                // ================= 顶部固定区：标题 + 主状态卡 =================
+                Column(Modifier.padding(horizontal = 16.dp).padding(top = 14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 "NPU 监视器",
                                 color = cs.onBackground,
-                                fontSize = 21.sp,
+                                fontSize = 24.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 "骁龙 8 Elite · Hexagon HTP / CDSP",
                                 color = cs.onSurfaceVariant,
-                                fontSize = 11.sp
+                                fontSize = 12.sp
                             )
                         }
-                        // 悬浮窗开关（右上角，与暗色模式并列）
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (state.overlayVisible) cs.primaryContainer
-                                    else cs.surfaceContainerHighest
-                                )
-                                .clickable { toggleOverlay() },
-                            contentAlignment = Alignment.Center
+                        // 右上角：悬浮窗开关 + 主题切换（圆形图标按钮，KernelSU 风格）
+                        RoundIconButton(
+                            onClick = { toggleOverlay() },
+                            container = if (state.overlayVisible) cs.primaryContainer else cs.surfaceContainerHigh
                         ) {
                             OverlayGlyph(
                                 visible = state.overlayVisible,
                                 tint = if (state.overlayVisible) cs.onPrimaryContainer else cs.onSurfaceVariant
                             )
                         }
-                        Spacer(Modifier.width(2.dp))
-                        Text(
-                            if (darkMode) "深色" else "亮色",
-                            color = cs.onSurfaceVariant,
-                            fontSize = 11.sp
-                        )
-                        Switch(
-                            checked = darkMode,
-                            onCheckedChange = { toggleDarkMode() },
-                            modifier = Modifier.scale(0.78f)
-                        )
+                        Spacer(Modifier.width(8.dp))
+                        RoundIconButton(
+                            onClick = { toggleDarkMode() },
+                            container = cs.surfaceContainerHigh
+                        ) {
+                            ThemeGlyph(
+                                dark = darkMode,
+                                tint = cs.onSurfaceVariant,
+                                bg = cs.surfaceContainerHigh
+                            )
+                        }
                     }
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(12.dp))
 
-                    // ---------- 紧凑 NPU 卡片 ----------
-                    ElevatedCard(
+                    // ---------- 主状态卡（圆环仪表 + 指标块） ----------
+                    Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.extraLarge,
-                        colors = CardDefaults.elevatedCardColors(
-                            containerColor = cs.surfaceContainerLow
-                        )
+                        colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+                        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.35f))
                     ) {
-                        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                            Row(verticalAlignment = Alignment.Bottom) {
-                                Text(
-                                    text = util?.let { "$it" } ?: "—",
-                                    color = if (util == null) cs.onSurfaceVariant else cs.primary,
-                                    fontSize = 42.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    lineHeight = 44.sp
+                        Column(Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                NpuRing(
+                                    util = util,
+                                    track = cs.surfaceContainerHighest,
+                                    color = cs.primary,
+                                    textColor = if (util == null) cs.onSurfaceVariant else cs.onSurface,
+                                    dim = cs.onSurfaceVariant
                                 )
-                                Text(
-                                    text = "%",
-                                    color = cs.onSurfaceVariant,
-                                    fontSize = 16.sp,
-                                    modifier = Modifier.padding(bottom = 5.dp, start = 2.dp)
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.padding(bottom = 5.dp)) {
-                                    Text("NPU 利用率", color = cs.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Spacer(Modifier.width(14.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "NPU 利用率",
+                                        color = cs.onSurface,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                     Text(
                                         "更新 ${fmtTime(state.updatedAt)} · 历史 ${hist.size} 点",
                                         color = cs.onSurfaceVariant,
                                         fontSize = 10.sp
                                     )
+                                    Spacer(Modifier.height(7.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        StatusPill(
+                                            text = when {
+                                                state.running && state.backend == "root" -> "Root"
+                                                state.running && state.backend == "shizuku" ->
+                                                    if (shizukuState.provider == "Sui") "Sui" else "Shizuku"
+                                                state.running -> "运行中"
+                                                else -> "未运行"
+                                            },
+                                            color = if (state.running) cs.primary else cs.onSurfaceVariant
+                                        )
+                                        StatusPill(text = intervalText, color = cs.tertiary)
+                                    }
                                 }
-                                Spacer(Modifier.weight(1f))
-                                StatusPill(
-                                    text = when {
-                                        state.running && state.backend == "root" -> "Root"
-                                        state.running && state.backend == "shizuku" ->
-                                            if (shizukuState.provider == "Sui") "Sui" else "Shizuku"
-                                        state.running -> "运行中"
-                                        else -> "未运行"
-                                    },
-                                    color = if (state.running) cs.primary else cs.onSurfaceVariant
-                                )
                             }
 
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(12.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 CompactMetric("HMX", npu.hmxPct?.let { "$it%" } ?: "—", Modifier.weight(1f))
                                 CompactMetric("HVX", npu.hvxPct?.let { "$it%" } ?: "—", Modifier.weight(1f))
                                 CompactMetric("Q6", npu.q6Kcps?.let { "$it" } ?: "—", Modifier.weight(1f))
-                                CompactMetric(
-                                    "CDSP",
-                                    npu.clkKhz?.let { "${it / 1000}M" } ?: "—",
-                                    Modifier.weight(1f)
-                                )
-                                CompactMetric(
-                                    "HMX 电源",
-                                    npu.hmxPower ?: "—",
-                                    Modifier.weight(1f)
-                                )
+                                CompactMetric("CDSP", npu.clkKhz?.let { "${it / 1000}M" } ?: "—", Modifier.weight(1f))
+                                CompactMetric("电源", npu.hmxPower ?: "—", Modifier.weight(1f))
                             }
 
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(10.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 LegendDot(cNpu, "NPU")
                                 Spacer(Modifier.width(8.dp))
@@ -682,18 +683,13 @@ private fun MonitorApp() {
                                 LegendDot(cHvx, "HVX")
                                 Spacer(Modifier.weight(1f))
                                 Text(
-                                    if (hist.isNotEmpty()) "最近 ${hist.size} 个采样点" else "等待数据",
+                                    "HMXclk ${npu.hmxClkKhz?.let { "${it / 1000}M" } ?: "—"} · LPM ${npu.lpmCount ?: "—"}",
                                     color = cs.onSurfaceVariant,
-                                    fontSize = 9.sp
+                                    fontSize = 9.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Text(
-                                "HMXclk ${npu.hmxClkKhz?.let { "${it / 1000}M" } ?: "—"} · LPM ${npu.lpmCount ?: "—"} · 间隔 $intervalText · ${hist.size}/300 点",
-                                color = cs.onSurfaceVariant,
-                                fontSize = 9.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                             Spacer(Modifier.height(4.dp))
                             CompactLineChart(
                                 series = listOf(
@@ -702,11 +698,11 @@ private fun MonitorApp() {
                                     historySeries(hist, "HVX", cHvx) { it.hvxPct?.toFloat() }
                                 ),
                                 yMax = 100f,
-                                modifier = Modifier.fillMaxWidth().height(72.dp)
+                                modifier = Modifier.fillMaxWidth().height(80.dp)
                             )
 
                             if (state.error != null) {
-                                Spacer(Modifier.height(2.dp))
+                                Spacer(Modifier.height(4.dp))
                                 Text(
                                     state.error ?: "",
                                     color = cs.error,
@@ -748,27 +744,6 @@ private fun MonitorApp() {
                 }
 
                 Spacer(Modifier.height(8.dp))
-
-                // ---------- Tab 栏 ----------
-                TabRow(
-                    selectedTabIndex = tab,
-                    containerColor = cs.surface,
-                    contentColor = cs.primary
-                ) {
-                    listOf("概览", "图表", "控制").forEachIndexed { index, title ->
-                        Tab(
-                            selected = tab == index,
-                            onClick = { tab = index },
-                            text = {
-                                Text(
-                                    title,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (tab == index) FontWeight.Bold else FontWeight.Normal
-                                )
-                            }
-                        )
-                    }
-                }
 
                 // ================= Tab 内容区（可滚动） =================
                 Column(
@@ -1295,6 +1270,40 @@ private fun MonitorApp() {
                         )
                     }
                 }
+
+                // ---------- 底部导航（参考 KernelSU / BakaSU 的底部三栏布局） ----------
+                NavigationBar(
+                    containerColor = cs.background,
+                    tonalElevation = 0.dp
+                ) {
+                    listOf("概览" to 0, "图表" to 1, "控制" to 2).forEach { (title, index) ->
+                        val selected = tab == index
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { tab = index },
+                            icon = {
+                                NavGlyph(
+                                    index = index,
+                                    tint = if (selected) cs.onSecondaryContainer else cs.onSurfaceVariant
+                                )
+                            },
+                            label = {
+                                Text(
+                                    title,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = cs.onSecondaryContainer,
+                                selectedTextColor = cs.onSurface,
+                                indicatorColor = cs.secondaryContainer,
+                                unselectedIconColor = cs.onSurfaceVariant,
+                                unselectedTextColor = cs.onSurfaceVariant
+                            )
+                        )
+                    }
+                }
             }
         }
 
@@ -1373,13 +1382,21 @@ private fun SectionCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    ElevatedCard(
+    Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.elevatedCardColors(containerColor = cs.surfaceContainerLow)
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.35f))
     ) {
-        Column(Modifier.padding(14.dp)) {
+        Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .width(4.dp)
+                        .height(16.dp)
+                        .background(cs.primary, RoundedCornerShape(50))
+                )
+                Spacer(Modifier.width(8.dp))
                 Text(
                     title,
                     style = MaterialTheme.typography.titleSmall,
@@ -1397,7 +1414,7 @@ private fun SectionCard(
                     )
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             content()
         }
     }
@@ -1406,8 +1423,19 @@ private fun SectionCard(
 @Composable
 private fun CompactMetric(label: String, value: String, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
-    Column(modifier = modifier) {
-        Text(label, color = cs.onSurfaceVariant, fontSize = 9.sp, maxLines = 1)
+    Column(
+        modifier = modifier
+            .background(cs.surfaceContainerHighest, RoundedCornerShape(12.dp))
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            label,
+            color = cs.onSurfaceVariant,
+            fontSize = 8.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
         Text(
             value,
             color = cs.onSurface,
@@ -1442,9 +1470,20 @@ private fun MetricCell(label: String, value: String, sub: String, modifier: Modi
 @Composable
 private fun InfoRow(label: String, value: String) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Text(label, color = cs.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.width(72.dp))
-        Text(value, color = cs.onSurface, fontSize = 11.sp, modifier = Modifier.weight(1f))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(label, color = cs.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.width(76.dp))
+        Text(
+            value,
+            color = cs.onSurface,
+            fontSize = 11.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
@@ -1461,8 +1500,8 @@ private fun CoreCpuGrid(cores: List<CoreCpu>) {
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .background(cs.surfaceVariant.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                            .padding(8.dp)
+                            .background(cs.surfaceContainerHigh, RoundedCornerShape(14.dp))
+                            .padding(9.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("CPU${c.index}", color = cs.onSurfaceVariant, fontSize = 10.sp)
@@ -1488,7 +1527,7 @@ private fun CoreCpuGrid(cores: List<CoreCpu>) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(4.dp)
-                                .background(cs.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(50))
+                                .background(cs.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(50))
                         ) {
                             Box(
                                 modifier = Modifier
@@ -1507,11 +1546,14 @@ private fun CoreCpuGrid(cores: List<CoreCpu>) {
 
 @Composable
 private fun StatusPill(text: String, color: Color) {
-    Box(
+    Row(
         modifier = Modifier
             .background(color.copy(alpha = 0.12f), RoundedCornerShape(50))
-            .padding(horizontal = 9.dp, vertical = 4.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(Modifier.size(5.dp).background(color, CircleShape))
+        Spacer(Modifier.width(4.dp))
         Text(text, color = color, fontSize = 10.sp, fontWeight = FontWeight.Medium)
     }
 }
@@ -1552,3 +1594,160 @@ private fun OverlayGlyph(visible: Boolean, tint: Color) {
         }
     }
 }
+
+/** 统一圆形图标按钮（顶栏用）。 */
+@Composable
+private fun RoundIconButton(onClick: () -> Unit, container: Color, content: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(container)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+    }
+}
+
+/** 主题切换图标：深色显示月亮，亮色显示太阳（均自绘，无需图标库依赖）。 */
+@Composable
+private fun ThemeGlyph(dark: Boolean, tint: Color, bg: Color) {
+    Canvas(modifier = Modifier.size(20.dp)) {
+        val w = size.width
+        val h = size.height
+        val c = Offset(w / 2f, h / 2f)
+        if (dark) {
+            drawCircle(color = tint, radius = w * 0.34f, center = Offset(c.x - w * 0.04f, c.y))
+            drawCircle(color = bg, radius = w * 0.30f, center = Offset(c.x + w * 0.16f, c.y - h * 0.10f))
+        } else {
+            drawCircle(color = tint, radius = w * 0.20f, center = c)
+            for (i in 0 until 8) {
+                val a = Math.PI * i / 4.0
+                val dx = (Math.cos(a) * w * 0.36f).toFloat()
+                val dy = (Math.sin(a) * h * 0.36f).toFloat()
+                drawLine(
+                    color = tint,
+                    start = Offset(c.x + dx * 0.80f, c.y + dy * 0.80f),
+                    end = Offset(c.x + dx, c.y + dy),
+                    strokeWidth = 1.6.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+    }
+}
+
+/** NPU 利用率圆环仪表：轨道 + 进度弧 + 中心数字。 */
+@Composable
+private fun NpuRing(util: Int?, track: Color, color: Color, textColor: Color, dim: Color) {
+    val pct = (util ?: 0).coerceIn(0, 100)
+    Box(modifier = Modifier.size(68.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val sw = 6.5.dp.toPx()
+            val inset = sw / 2f
+            val arcSize = Size(size.width - sw, size.height - sw)
+            drawArc(
+                color = track,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = sw, cap = StrokeCap.Round)
+            )
+            if (util != null && pct > 0) {
+                drawArc(
+                    color = color,
+                    startAngle = -90f,
+                    sweepAngle = 360f * pct / 100f,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(width = sw, cap = StrokeCap.Round)
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                util?.toString() ?: "—",
+                color = textColor,
+                fontSize = if (util != null && util >= 100) 17.sp else 20.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "%",
+                color = dim,
+                fontSize = 9.sp,
+                modifier = Modifier.padding(bottom = 2.dp, start = 1.dp)
+            )
+        }
+    }
+}
+
+/** 底部导航图标：0 概览（四宫格）、1 图表（折线）、2 控制（滑杆）。 */
+@Composable
+private fun NavGlyph(index: Int, tint: Color) {
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        val sw = 1.9.dp.toPx()
+        when (index) {
+            0 -> {
+                val gap = w * 0.12f
+                val cell = (w - gap) / 2f
+                val r = CornerRadius(2.4.dp.toPx())
+                for (i in 0..1) {
+                    for (j in 0..1) {
+                        drawRoundRect(
+                            color = tint,
+                            topLeft = Offset(j * (cell + gap), i * (cell + gap)),
+                            size = Size(cell, cell),
+                            cornerRadius = r,
+                            style = Stroke(width = sw)
+                        )
+                    }
+                }
+            }
+            1 -> {
+                drawLine(
+                    color = tint.copy(alpha = 0.5f),
+                    start = Offset(w * 0.06f, h * 0.88f),
+                    end = Offset(w * 0.94f, h * 0.88f),
+                    strokeWidth = sw * 0.8f,
+                    cap = StrokeCap.Round
+                )
+                val pts = listOf(
+                    Offset(w * 0.12f, h * 0.66f),
+                    Offset(w * 0.36f, h * 0.36f),
+                    Offset(w * 0.58f, h * 0.54f),
+                    Offset(w * 0.88f, h * 0.16f)
+                )
+                for (i in 0 until pts.size - 1) {
+                    drawLine(
+                        color = tint,
+                        start = pts[i],
+                        end = pts[i + 1],
+                        strokeWidth = sw,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+            else -> {
+                val ys = listOf(h * 0.24f, h * 0.5f, h * 0.76f)
+                val knobs = listOf(w * 0.64f, w * 0.36f, w * 0.72f)
+                ys.forEachIndexed { i, y ->
+                    drawLine(
+                        color = tint.copy(alpha = 0.5f),
+                        start = Offset(w * 0.1f, y),
+                        end = Offset(w * 0.9f, y),
+                        strokeWidth = sw * 0.75f,
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(color = tint, radius = 2.7.dp.toPx(), center = Offset(knobs[i], y))
+                }
+            }
+        }
+    }
+}
+
