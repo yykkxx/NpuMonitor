@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.CoroutineScope
@@ -47,6 +48,12 @@ class MonitorService : Service() {
         }
 
         startForegroundCompat()
+
+        if (intent?.action == ACTION_TOGGLE_OVERLAY) {
+            toggleOverlayFromNotification()
+            return START_NOT_STICKY
+        }
+
         MonitorRepository.setRunning(true)
 
         if (prefs.showOverlay) {
@@ -57,6 +64,44 @@ class MonitorService : Service() {
             startLoop()
         }
         return START_NOT_STICKY
+    }
+
+    /** 点击通知：若悬浮窗已显示则隐藏，否则在已授权时显示；未授权则打开应用去授权。 */
+    private fun toggleOverlayFromNotification() {
+        if (OverlayManager.isVisible()) {
+            OverlayManager.hide(this)
+        } else if (Settings.canDrawOverlays(this)) {
+            prefs.showOverlay = true
+            OverlayManager.show(this)
+        } else {
+            val i = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            try {
+                startActivity(i)
+            } catch (_: Throwable) {
+            }
+        }
+        val st = MonitorRepository.state.value
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIFY_ID, buildNotification("NPU 监视器运行中", notificationText(st)))
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun notificationText(st: MonitorState): String {
+        val npu = st.npu
+        return buildString {
+            if (npu.utilPct != null) {
+                append("NPU ").append(npu.utilPct).append("%")
+            } else {
+                append(if (st.error != null) "无数据" else "等待数据")
+            }
+            st.sys.cpuPct?.let { append(" · CPU ").append(String.format("%.0f%%", it)) }
+            st.sys.socTempC?.let { append(" · ").append(String.format("%.0f°C", it)) }
+            st.backend?.let { append(" · ").append(if (it == "root") "Root" else "Shizuku") }
+        }
     }
 
     private fun startForegroundCompat() {
@@ -119,18 +164,7 @@ class MonitorService : Service() {
     }
 
     private fun updateNotification(st: MonitorState) {
-        val npu = st.npu
-        val text = buildString {
-            if (npu.utilPct != null) {
-                append("NPU ").append(npu.utilPct).append("%")
-            } else {
-                append(if (st.error != null) "无数据" else "等待数据")
-            }
-            st.sys.cpuPct?.let { append(" · CPU ").append(String.format("%.0f%%", it)) }
-            st.sys.socTempC?.let { append(" · ").append(String.format("%.0f°C", it)) }
-            st.backend?.let { append(" · ").append(if (it == "root") "Root" else "Shizuku") }
-        }
-        val n = buildNotification("NPU 监视器运行中", text)
+        val n = buildNotification("NPU 监视器运行中", notificationText(st))
         try {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.notify(NOTIFY_ID, n)
@@ -142,8 +176,14 @@ class MonitorService : Service() {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
+        // 点击通知主体：开关悬浮窗
+        val toggleIntent = Intent(this, MonitorService::class.java).setAction(ACTION_TOGGLE_OVERLAY)
+        val togglePi = PendingIntent.getService(
+            this, 0, toggleIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val openPi = PendingIntent.getActivity(
-            this, 0, openIntent,
+            this, 2, openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val stopIntent = Intent(this, MonitorService::class.java).setAction(ACTION_STOP)
@@ -155,11 +195,13 @@ class MonitorService : Service() {
             .setSmallIcon(R.drawable.ic_stat_npu)
             .setContentTitle(title)
             .setContentText(text)
-            .setContentIntent(openPi)
+            .setSubText("点按通知开关悬浮窗")
+            .setContentIntent(togglePi)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .addAction(0, "打开应用", openPi)
             .addAction(0, "停止监控", stopPi)
             .build()
     }
@@ -200,6 +242,7 @@ class MonitorService : Service() {
     companion object {
         const val ACTION_START = "com.yykkxx.npumonitor.action.START"
         const val ACTION_STOP = "com.yykkxx.npumonitor.action.STOP"
+        const val ACTION_TOGGLE_OVERLAY = "com.yykkxx.npumonitor.action.TOGGLE_OVERLAY"
         private const val CHANNEL_ID = "npu_monitor"
         private const val NOTIFY_ID = 1001
     }

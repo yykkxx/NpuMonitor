@@ -97,6 +97,9 @@ object OverlayManager {
         main.post { showInternal(context.applicationContext) }
     }
 
+    /** 悬浮窗当前是否显示（供通知栏开关使用）。 */
+    fun isVisible(): Boolean = card != null
+
     /** 主题切换后重建悬浮窗（保留位置与显示状态）。 */
     fun recreate(context: Context) {
         val ctx = context.applicationContext

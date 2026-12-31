@@ -7,7 +7,7 @@
 
 
 - 包名：`com.yykkxx.npumonitor`
-- 版本：`1.1.0`（versionCode 2）
+- 版本：`1.1.1`（versionCode 3）
 - 最低系统：Android 8.0（API 26），目标 API 34
 - 技术栈：Kotlin 1.9.22 + Jetpack Compose（Material3）+ 前台服务 + 原生 WindowManager 悬浮窗
 - 依赖权限：Root（`su`）或 Shizuku；悬浮窗权限；通知权限
@@ -60,6 +60,7 @@ debugfs 挂载点从 `/proc/mounts` 中按 `fstype=debugfs` 动态查找（默�
   每条曲线带当前值、峰值、均值、纵轴刻度与填充渐变，最多保留 180 个采样点。
 - **运行信息**：设备、系统版本、debugfs 节点、历史点数、本应用占用、采样间隔。
 - **自动开始**：进入 App 即启动前台监控服务（首次会请求通知权限），无需点击“开始监控”。
+- **通知栏开关**：点击前台服务通知主体即可显示 / 隐藏悬浮窗；未授予悬浮窗权限时会打开 App 走授权流程。通知内另有“打开应用”“停止监控”操作。
 - **监控控制**：开始/停止前台服务；显示/隐藏悬浮窗；采样间隔 0.5s / 1s / 2s / 5s；权限通道 自动 / 仅 Root / 仅 Shizuku。
 - **CSV 导出**：一键把当前历史导出为 UTF-8 BOM 的 CSV（时间、NPU/HMX/HVX/Q6、CDSP/HMX 频率、电源、LPM、整机 CPU、GPU 与 GPU 频率、内存、温度、本应用 CPU/内存，以及 `core0_pct…coreN_pct`、`core0_mhz…coreN_mhz` 动态列）。
 - **备份与恢复**：设置导出为 JSON 文件 / 从文件恢复（`interval_ms`、`backend`、悬浮窗位置与展开状态）。
@@ -129,7 +130,7 @@ gradle :app:testDebugUnitTest :app:assembleRelease
 
 当前工作区已构建好：
 - `/workspace/NpuMonitor/app/build/outputs/apk/release/app-release.apk`
-- `/workspace/NpuMonitor-v1.1.0.apk`（发布用副本）
+- `/workspace/NpuMonitor-v1.1.1.apk`（发布用副本）
 
 签名（release，自签名）：
 - keystore：`keystore/npu-monitor.jks`，alias `npumonitor`，store/key 密码均为 `npumonitor`
