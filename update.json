@@ -1,12 +1,12 @@
 {
-  "versionCode": 10,
-  "versionName": "1.4.1",
-  "tag": "v1.4.1",
+  "versionCode": 11,
+  "versionName": "1.4.2",
+  "tag": "v1.4.2",
   "apkUrls": [
-    "https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.1/app-release.apk",
-    "https://gh-proxy.com/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.1/app-release.apk",
-    "https://ghfast.top/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.1/app-release.apk",
-    "https://ghproxy.net/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.1/app-release.apk"
+    "https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.2/app-release.apk",
+    "https://gh-proxy.com/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.2/app-release.apk",
+    "https://ghfast.top/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.2/app-release.apk",
+    "https://ghproxy.net/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.2/app-release.apk"
   ],
-  "notes": "1. 悬浮窗整体缩小（174dp 宽，更小字号与曲线），减少遮挡视野。2. 保留 GitHub+镜像自动更新、守护采样进程、动态采样 2s~0.1s、M3 规范化。"
+  "notes": "1. 悬浮窗再缩小：宽 88dp（约一半），高度约 3/4，折叠态只剩标题+大数字+迷你曲线。2. 其余功能同 v1.4.1。"
 }
