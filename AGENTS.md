@@ -87,7 +87,7 @@ gh run list -R yykkxx/NpuMonitor -L 3
 rm -f /tmp/.gh_token
 ```
 
-- **绝对红线**：Token、密码等凭据不得写入仓库任何文件、工作流、README、APK、Release 或提交历史；提交前 `git log --all -p | grep -c 'ghp_'` 必须为 0。`.git/config` 里也不保留凭据。
+- **绝对红线**：Token、密码等凭据不得写入仓库任何文件、工作流、README、APK、Release 或提交历史；提交前 `git log --all -p | grep -cE 'gh[p]_[A-Za-z0-9]{20,}'` 必须为 0。`.git/config` 里也不保留凭据。
 - 发布密钥 `keystore/npu-monitor.jks`（alias / storePassword / keyPassword 均为 `npumonitor`）**按用户要求入库**，用于后续版本覆盖安装；改签名会导致老版本无法覆盖安装，不要随意更换。
 - 推送后用 `gh run view <id> --json status,conclusion` 轮询直到 `success`，并确认 `gh release view vX.Y.Z` 有资产、`update.json` 线上可读。
 
