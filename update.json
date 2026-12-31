@@ -1,12 +1,12 @@
 {
-  "versionCode": 9,
-  "versionName": "1.4.0",
-  "tag": "v1.4.0",
+  "versionCode": 10,
+  "versionName": "1.4.1",
+  "tag": "v1.4.1",
   "apkUrls": [
-    "https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.0/app-release.apk",
-    "https://gh-proxy.com/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.0/app-release.apk",
-    "https://ghfast.top/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.0/app-release.apk",
-    "https://ghproxy.net/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.0/app-release.apk"
+    "https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.1/app-release.apk",
+    "https://gh-proxy.com/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.1/app-release.apk",
+    "https://ghfast.top/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.1/app-release.apk",
+    "https://ghproxy.net/https://github.com/yykkxx/NpuMonitor/releases/download/v1.4.1/app-release.apk"
   ],
-  "notes": "1. 自动检测并更新：支持 GitHub Releases 与镜像（gh-proxy / ghfast / ghproxy / jsDelivr）。2. 下载后校验包名、版本与签名，防止镜像篡改。3. 更换新图标。4. 守护采样进程与动态 0.2s 采样保留。"
+  "notes": "1. 悬浮窗整体缩小（174dp 宽，更小字号与曲线），减少遮挡视野。2. 保留 GitHub+镜像自动更新、守护采样进程、动态采样 2s~0.1s、M3 规范化。"
 }

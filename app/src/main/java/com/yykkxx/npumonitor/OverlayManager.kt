@@ -140,11 +140,11 @@ object OverlayManager {
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(dp(ctx, 228), LinearLayout.LayoutParams.WRAP_CONTENT)
-            setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 174), LinearLayout.LayoutParams.WRAP_CONTENT)
+            setPadding(dp(ctx, 9), dp(ctx, 7), dp(ctx, 9), dp(ctx, 7))
             background = GradientDrawable().apply {
                 setColor(th.bg)
-                cornerRadius = dp(ctx, 18).toFloat()
+                cornerRadius = dp(ctx, 14).toFloat()
                 setStroke(dp(ctx, 1), th.stroke)
             }
         }
@@ -162,29 +162,29 @@ object OverlayManager {
         }
         val tvTitle = TextView(ctx).apply {
             text = "NPU"
-            textSize = 12f
+            textSize = 10f
             setTextColor(th.accent)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
         val tvSub = TextView(ctx).apply {
-            text = " 实时监控"
-            textSize = 10f
+            text = " 监控"
+            textSize = 9f
             setTextColor(th.dim)
         }
         dragArea.addView(tvTitle)
         dragArea.addView(tvSub)
 
         val expandBtn = TextView(ctx).apply {
-            text = if (expanded) "收起" else "展开"
-            textSize = 10f
+            text = if (expanded) "收" else "展"
+            textSize = 9f
             setTextColor(th.dim)
-            setPadding(dp(ctx, 6), dp(ctx, 4), dp(ctx, 6), dp(ctx, 4))
+            setPadding(dp(ctx, 4), dp(ctx, 2), dp(ctx, 4), dp(ctx, 2))
         }
         val closeBtn = TextView(ctx).apply {
             text = "×"
-            textSize = 16f
+            textSize = 13f
             setTextColor(th.dim)
-            setPadding(dp(ctx, 8), dp(ctx, 0), dp(ctx, 2), dp(ctx, 2))
+            setPadding(dp(ctx, 5), dp(ctx, 0), dp(ctx, 1), dp(ctx, 1))
             setOnClickListener { hide(ctx) }
         }
         header.addView(dragArea)
@@ -200,23 +200,23 @@ object OverlayManager {
         }
         val utilTv = TextView(ctx).apply {
             text = "—"
-            textSize = 30f
+            textSize = 22f
             setTextColor(th.text)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
         val unitTv = TextView(ctx).apply {
             text = "%"
-            textSize = 13f
+            textSize = 10f
             setTextColor(th.dim)
-            setPadding(dp(ctx, 2), 0, 0, dp(ctx, 5))
+            setPadding(dp(ctx, 1), 0, 0, dp(ctx, 3))
         }
         val stateTv = TextView(ctx).apply {
             text = "等待数据"
-            textSize = 10f
+            textSize = 9f
             setTextColor(th.dim)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 gravity = Gravity.END
-                bottomMargin = dp(ctx, 6)
+                bottomMargin = dp(ctx, 3)
             }
             gravity = Gravity.END
         }
@@ -229,7 +229,7 @@ object OverlayManager {
         val bar = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = 0
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 4))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 3))
             progressTintList = ColorStateList.valueOf(th.accent)
             progressBackgroundTintList = ColorStateList.valueOf(th.barBg)
         }
@@ -238,33 +238,33 @@ object OverlayManager {
         // ---------- NPU 曲线（始终显示） ----------
         val npuChart = SparklineView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 46)
-            ).apply { topMargin = dp(ctx, 8) }
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 34)
+            ).apply { topMargin = dp(ctx, 4) }
         }
         root.addView(npuChart)
 
         // ---------- 展开区域 ----------
         val detailBox = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(ctx, 6), 0, 0)
+            setPadding(0, dp(ctx, 4), 0, 0)
             visibility = if (expanded) View.VISIBLE else View.GONE
         }
 
         fun caption(text: String): TextView = TextView(ctx).apply {
             this.text = text
-            textSize = 9f
+            textSize = 8f
             setTextColor(th.dim)
-            setPadding(0, dp(ctx, 2), 0, 0)
+            setPadding(0, dp(ctx, 1), 0, 0)
         }
 
         val sysChart = SparklineView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 30)
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 22)
             )
         }
         val tempChart = SparklineView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 26)
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 18)
             )
         }
         detailBox.addView(caption("系统占用  CPU / GPU / 内存"))
@@ -275,14 +275,14 @@ object OverlayManager {
         fun line(size: Float, color: Int): TextView = TextView(ctx).apply {
             textSize = size
             setTextColor(color)
-            setPadding(0, dp(ctx, 2), 0, dp(ctx, 2))
+            setPadding(0, dp(ctx, 1), 0, dp(ctx, 1))
             text = "—"
         }
-        val r1 = line(11f, th.text)
-        val r2 = line(11f, th.text)
-        val r3 = line(10f, th.dim)
-        val r4 = line(10f, th.dim)
-        val msg = line(10f, th.warn)
+        val r1 = line(9f, th.text)
+        val r2 = line(9f, th.text)
+        val r3 = line(8.5f, th.dim)
+        val r4 = line(8.5f, th.dim)
+        val msg = line(8f, th.warn)
         detailBox.addView(r1)
         detailBox.addView(r2)
         detailBox.addView(r3)
@@ -298,7 +298,7 @@ object OverlayManager {
         expandBtn.setOnClickListener {
             val nowExpanded = detailBox.visibility != View.VISIBLE
             detailBox.visibility = if (nowExpanded) View.VISIBLE else View.GONE
-            expandBtn.text = if (nowExpanded) "收起" else "展开"
+            expandBtn.text = if (nowExpanded) "收" else "展"
             Prefs(ctx).overlayExpanded = nowExpanded
             try {
                 wm?.updateViewLayout(root, w)
@@ -446,7 +446,7 @@ object OverlayManager {
 
             val err = state.error
             tvMsg?.visibility = if (err == null) View.GONE else View.VISIBLE
-            tvMsg?.text = err?.take(52) ?: ""
+            tvMsg?.text = err?.take(40) ?: ""
             c.requestLayout()
         }
     }
