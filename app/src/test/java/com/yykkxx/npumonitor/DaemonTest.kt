@@ -34,5 +34,8 @@ class DaemonTest {
         assertTrue(script.contains("sleep '0.2'"))
         assertTrue(script.contains("while true"))
         assertTrue(script.contains("master_cdsp_stats"))
+        // 高频采样不得 fork 外部进程读取（只能有 sleep 一个外部命令）
+        assertTrue(!script.contains("cat "))
+        assertTrue(!script.contains("head "))
     }
 }

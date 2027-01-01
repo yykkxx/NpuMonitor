@@ -63,17 +63,26 @@ object Sampler {
 
     private fun shQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 
-    /** 单次采样脚本主体（debugfs 段）。includeTherm=false 时省略温度段（降频采样用）。 */
+    /**
+     * 单次采样脚本主体（debugfs 段）。includeTherm=false 时省略温度段（降频采样用）。
+     *
+     * 全程只用 shell 内建（read / echo / [ ]），不再 fork `cat`、`head` 等外部进程：
+     * 0.1s 高频采样时每轮原本要 fork 15~20 个 cat，温度轮甚至 40~80 个，
+     * 会造成“采几个点停一下”的周期性停顿；改用内建 read 后每轮只剩 sleep 一个 fork，
+     * 节拍稳定在 ~100ms。
+     */
     private fun sampleBody(includeTherm: Boolean = true): String {
         val debugfs = findDebugfs()
-        val npuPath = shQuote("$debugfs/sysmon_subsystem_stats/master_cdsp_stats")
+        val npuQ = shQuote("$debugfs/sysmon_subsystem_stats/master_cdsp_stats")
         val thermPart = if (includeTherm) {
             """
             echo '@@THERM@@'
             for z in /sys/class/thermal/thermal_zone*; do
-              if [ -r "${'$'}z/type" ]; then
-                echo "${'$'}(cat ${'$'}z/type)=${'$'}(cat ${'$'}z/temp 2>/dev/null)"
-              fi
+              [ -r "${'$'}z/type" ] || continue
+              [ -r "${'$'}z/temp" ] || continue
+              IFS= read -r t < "${'$'}z/type"
+              IFS= read -r v < "${'$'}z/temp"
+              echo "${'$'}t=${'$'}v"
             done 2>/dev/null
             echo '@@END@@'
         """.trimIndent()
@@ -82,24 +91,35 @@ object Sampler {
         }
         return """
             echo '@@NPU@@'
-            cat $npuPath 2>/dev/null
+            if [ -r $npuQ ]; then
+              while IFS= read -r l; do echo "${'$'}l"; done < $npuQ
+            fi
             echo '@@CPU@@'
-            cat /proc/stat 2>/dev/null
+            while IFS= read -r l; do echo "${'$'}l"; done < /proc/stat
             echo '@@MEM@@'
-            head -n 5 /proc/meminfo 2>/dev/null
+            m=0
+            while IFS= read -r l; do
+              echo "${'$'}l"
+              m=$((m + 1))
+              [ "${'$'}m" -ge 5 ] && break
+            done < /proc/meminfo
             echo '@@FREQ@@'
             for c in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq; do
-              [ -r "${'$'}c" ] && echo "${'$'}c=${'$'}(cat ${'$'}c 2>/dev/null)"
-            done 2>/dev/null
+              [ -r "${'$'}c" ] || continue
+              IFS= read -r v < "${'$'}c" && echo "${'$'}c=${'$'}v"
+            done
             echo '@@GPU@@'
-            cat /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage 2>/dev/null
-            echo ''
+            g=""
+            [ -r /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage ] && IFS= read -r g < /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage
+            echo "${'$'}g"
             echo '@@GPUFREQ@@'
-            cat /sys/class/kgsl/kgsl-3d0/gpuclk 2>/dev/null
-            echo ''
+            g=""
+            [ -r /sys/class/kgsl/kgsl-3d0/gpuclk ] && IFS= read -r g < /sys/class/kgsl/kgsl-3d0/gpuclk
+            echo "${'$'}g"
             echo '@@BATT@@'
-            cat /sys/class/power_supply/battery/temp 2>/dev/null
-            echo ''
+            g=""
+            [ -r /sys/class/power_supply/battery/temp ] && IFS= read -r g < /sys/class/power_supply/battery/temp
+            echo "${'$'}g"
 $thermPart
         """.trimIndent()
     }
@@ -109,17 +129,19 @@ $thermPart
 
     /**
      * 常驻读取脚本：只启动一次 su / Shizuku/Sui 远程 shell，
-     * 在设备端循环采样并推送数据块。温度段每 thermEvery 轮读取一次，
-     * 显著降低高频采样时对 /sys/class/thermal 的扫描开销。
+     * 在设备端循环采样并推送数据块。温度段每 thermEvery 轮读取一次（同样用内建 read），
+     * 每轮只 fork 一次 sleep，0.1s 采样节拍稳定。
      */
     fun buildLoopScript(intervalSec: String, thermEvery: Int = 10): String {
         val fast = sampleBody(includeTherm = false)
         val slow = """
             echo '@@THERM@@'
             for z in /sys/class/thermal/thermal_zone*; do
-              if [ -r "${'$'}z/type" ]; then
-                echo "${'$'}(cat ${'$'}z/type)=${'$'}(cat ${'$'}z/temp 2>/dev/null)"
-              fi
+              [ -r "${'$'}z/type" ] || continue
+              [ -r "${'$'}z/temp" ] || continue
+              IFS= read -r t < "${'$'}z/type"
+              IFS= read -r v < "${'$'}z/temp"
+              echo "${'$'}t=${'$'}v"
             done 2>/dev/null
         """.trimIndent()
         return """

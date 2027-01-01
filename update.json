@@ -1,12 +1,12 @@
 {
-  "versionCode": 15,
-  "versionName": "1.6.1",
-  "tag": "v1.6.1",
+  "versionCode": 16,
+  "versionName": "1.6.2",
+  "tag": "v1.6.2",
   "apkUrls": [
-    "https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.1/app-release.apk",
-    "https://gh-proxy.com/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.1/app-release.apk",
-    "https://ghfast.top/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.1/app-release.apk",
-    "https://ghproxy.net/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.1/app-release.apk"
+    "https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.2/app-release.apk",
+    "https://gh-proxy.com/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.2/app-release.apk",
+    "https://ghfast.top/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.2/app-release.apk",
+    "https://ghproxy.net/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.2/app-release.apk"
   ],
-  "notes": "1. 修复采样不足 2 分钟时曲线挤在右侧：现按实际跨度铺满，满 2 分钟后才固定窗口左移。2. 修复左移时曲线形状变化：改为绝对时间 250ms 网格聚合 + 加权滑动平均拟合，过去段不再变形。3. Q6 满量程只增不减。"
+  "notes": "1. 修复固定 100ms 采样时“采几个点停一段”的节奏问题：守护脚本改用 shell 内建 read（不再 fork cat/head），每轮仅 sleep 一个外部命令，节拍稳定。2. 其余同 v1.6.1。"
 }
