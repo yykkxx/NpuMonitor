@@ -571,8 +571,11 @@ private fun MonitorApp() {
         val hist = state.history
         val histTs = hist.map { it.ts }
         // 主状态卡图表中把 Q6（CDSP 标量负载，KCPS）与百分比曲线同图展示：
-        // 取窗口内 Q6 峰值向上取整到 1000 的整数倍作为满量程，线性映射到 0~100%。
-        val q6Scale = max(1000f, ceil((hist.maxOfOrNull { it.q6Kcps ?: 0 } ?: 0) / 1000f) * 1000f)
+        // 满量程取“窗口峰值向上取整到 1000 的整数倍”，且只增不减（remember 保留），
+        // 避免新峰值出现时整条 Q6 曲线被重新缩放而跳变。
+        val q6PeakScale = max(1000f, ceil((hist.maxOfOrNull { it.q6Kcps ?: 0 } ?: 0) / 1000f) * 1000f)
+        var q6Scale by remember { mutableStateOf(1000f) }
+        if (q6PeakScale > q6Scale) q6Scale = q6PeakScale
 
         val cNpu = cs.primary
         val cHmx = if (darkMode) Color(0xFFB39DFF) else Color(0xFF6A4FA3)

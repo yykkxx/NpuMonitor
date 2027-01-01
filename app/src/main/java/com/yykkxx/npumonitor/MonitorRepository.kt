@@ -43,7 +43,8 @@ object MonitorRepository {
             appCpuPct = sample.appCpuPct,
             appMemMb = sample.appMemMb
         )
-        val cutoff = now - WINDOW_MS
+        // 以最新采样点时间为基准裁剪（而不是墙钟），避免采样暂停时窗口右边界漂移导致曲线重排
+        val cutoff = point.ts - WINDOW_MS
         val newHistory = (old.history + point)
             .filter { it.ts >= cutoff }
             .takeLast(MAX_HISTORY)

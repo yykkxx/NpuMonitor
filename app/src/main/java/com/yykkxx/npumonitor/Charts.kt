@@ -47,11 +47,15 @@ data class ChartSeries(
     val values: List<Float?>
 )
 
-/** 绘图前降采样上限：超过该点数按桶平均，避免高频采样时绘制开销过大。 */
-private const val MAX_DRAW_POINTS = 320
-
 /** 所有曲线默认只展示最近 2 分钟（滑动窗口：新点进入、旧点从左侧移出）。 */
 const val DEFAULT_WINDOW_MS = 120_000L
+
+/**
+ * 固定时间网格：按绝对时间（epoch）把采样点归并到 250ms 桶并取均值。
+ * 关键特性：**过去时间桶的成员与均值永远不变**（只随新点进入更新当前桶），
+ * 因此曲线左移时形状保持稳定，不会像“按当前点数动态降采样”那样整条曲线反复变形。
+ */
+private const val BUCKET_MS = 250L
 
 /** 屏幕坐标点。 */
 private data class Pt(val x: Float, val y: Float)
@@ -88,11 +92,20 @@ fun LineChartCard(
     val hasData = allValues.isNotEmpty()
     val maxLen = series.maxOfOrNull { it.values.size } ?: 0
     val ts = if (timestamps.isNotEmpty() && timestamps.size == maxLen) timestamps else emptyList()
-    val drawSeries = resampleSeries(series, MAX_DRAW_POINTS)
-    val drawTs = ts.takeIf { it.isNotEmpty() }?.let { resampleTimestamps(it, MAX_DRAW_POINTS) } ?: emptyList()
+    val bucketed = if (ts.isNotEmpty()) bucketize(series, ts, BUCKET_MS) else Pair(series, ts)
+    // 对显示数据再做一次轻度加权滑动平均拟合成平滑曲线（统计数值仍用原始数据）
+    val drawSeries = smoothSeries(bucketed.first)
+    val drawTs = bucketed.second
     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
     val lastTs = ts.lastOrNull()
-    val labelStart = if (lastTs != null) timeFmt.format(Date(lastTs - windowMs)) else "最早"
+    val firstTs = ts.firstOrNull()
+    // 数据不足 2 分钟时按实际跨度铺满整个图表；达到 2 分钟后才固定 120s 窗口并从左侧滑出
+    val spanMs = if (lastTs != null && firstTs != null) {
+        minOf(windowMs, (lastTs - firstTs).coerceAtLeast(0L))
+    } else {
+        windowMs
+    }
+    val labelStart = if (lastTs != null) timeFmt.format(Date(lastTs - spanMs)) else "最早"
     val labelEnd = if (lastTs != null) timeFmt.format(Date(lastTs)) else "现在"
 
     fun fmt(v: Float?): String {
@@ -250,7 +263,7 @@ fun LineChartCard(
                     Spacer(Modifier.weight(1f))
                     Text(
                         if (ts.size >= 2) {
-                            "最近 ${(windowMs / 1000L)} 秒 · ${ts.size} 点"
+                            "近 ${(spanMs / 1000L)} 秒 · ${ts.size} 点"
                         } else {
                             "实时"
                         },
@@ -292,8 +305,9 @@ fun CompactLineChart(
     val hasData = series.flatMap { it.values }.any { it != null }
     val maxLen = series.maxOfOrNull { it.values.size } ?: 0
     val ts = if (timestamps.isNotEmpty() && timestamps.size == maxLen) timestamps else emptyList()
-    val drawSeries = resampleSeries(series, 180)
-    val drawTs = ts.takeIf { it.isNotEmpty() }?.let { resampleTimestamps(it, 180) } ?: emptyList()
+    val bucketed = if (ts.isNotEmpty()) bucketize(series, ts, BUCKET_MS) else Pair(series, ts)
+    val drawSeries = smoothSeries(bucketed.first)
+    val drawTs = bucketed.second
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         if (!hasData) {
@@ -365,18 +379,20 @@ private fun DrawScope.drawTimeSeries(
     }
 
     val range = (yMax - yMin).coerceAtLeast(1f)
-    val pointGap = 1.8.dp.toPx()
+    val pointGap = 1.2.dp.toPx()
 
     series.forEachIndexed { index, s ->
         val values = s.values
         val n = values.size
         if (n > 0) {
             val useTime = timestamps.size >= n && n >= 2 && timestamps[n - 1] > timestamps[0]
-            // 固定滑动窗口：右边界为最新点时间，左边界 = 右边界 - windowMs；
-            // 早于窗口的点直接退出绘制（自然表现为图从右生长、旧点从左移出）。
+            // 滑动窗口自适应：
+            //  · 数据跨度 < windowMs：以 [最早点, 最新点] 为范围铺满整个图表（刚启动时不会挤在右侧）；
+            //  · 数据跨度 >= windowMs：固定 windowMs 窗口，右边界为最新点，旧点从左侧移出。
             val tEnd = if (useTime) timestamps[n - 1] else 0L
-            val tStart = if (useTime) tEnd - windowMs else 0L
-            val span = windowMs.coerceAtLeast(1L).toFloat()
+            val dataSpan = if (useTime) (tEnd - timestamps[0]).coerceAtLeast(1L) else 1L
+            val span = if (useTime) minOf(windowMs.coerceAtLeast(1L), dataSpan).toFloat() else 1f
+            val tStart = if (useTime) tEnd - span.toLong() else 0L
 
             fun xOf(i: Int): Float = when {
                 useTime -> w * ((timestamps[i] - tStart) / span)
@@ -494,38 +510,85 @@ private fun DrawScope.smoothPath(points: List<Pt>): Path {
     return path
 }
 
-/** 按桶平均降采样到不超过 [maxPoints] 个点（各序列同步，保持与时间戳对齐）。 */
-private fun resampleSeries(series: List<ChartSeries>, maxPoints: Int): List<ChartSeries> {
-    val n = series.maxOfOrNull { it.values.size } ?: 0
-    if (n <= maxPoints || n == 0) return series
+/**
+ * 轻度加权滑动平均（[1,2,3,2,1]/9，跨度 5 个 250ms 桶 ≈ 1.25s），把仍显毛糙的桶均值拟合成平滑曲线。
+ *  - 对称核，仅影响每个点 ±2 桶（最多最右侧 2 个桶随新数据微调，左侧与中段已输出部分不再变化）；
+ *  - 只在绘图前对副本做平滑，界面数字、峰值/均值统计与 CSV 导出仍使用原始采样值。
+ */
+private fun smoothSeries(series: List<ChartSeries>): List<ChartSeries> {
+    val w = floatArrayOf(1f, 2f, 3f, 2f, 1f)
+    val k = w.size / 2
     return series.map { s ->
-        val out = ArrayList<Float?>(maxPoints)
-        for (b in 0 until maxPoints) {
-            val start = (b.toLong() * n / maxPoints).toInt()
-            val end = (((b + 1).toLong() * n / maxPoints).toInt()).coerceAtLeast(start + 1).coerceAtMost(n)
-            var sum = 0f
-            var cnt = 0
-            for (i in start until end) {
-                val v = s.values.getOrNull(i)
-                if (v != null) {
-                    sum += v
-                    cnt++
+        val vals = s.values
+        val n = vals.size
+        if (n <= 2) {
+            s
+        } else {
+            val out = ArrayList<Float?>(n)
+            for (i in 0 until n) {
+                var sum = 0f
+                var wSum = 0f
+                for (j in -k..k) {
+                    val idx = i + j
+                    if (idx < 0 || idx >= n) continue
+                    val v = vals[idx]
+                    if (v != null) {
+                        sum += v * w[j + k]
+                        wSum += w[j + k]
+                    }
                 }
+                out.add(if (wSum > 0f) sum / wSum else null)
             }
-            out.add(if (cnt > 0) sum / cnt else null)
+            s.copy(values = out)
         }
-        s.copy(values = out)
     }
 }
 
-/** 时间戳数组同步降采样（每桶取起始时间，末点保留最后时间戳）。 */
-private fun resampleTimestamps(ts: List<Long>, maxPoints: Int): List<Long> {
-    if (ts.size <= maxPoints) return ts
-    val out = ArrayList<Long>(maxPoints)
-    val n = ts.size
-    for (b in 0 until maxPoints) {
-        out.add(ts[(b.toLong() * n / maxPoints).toInt()])
+/**
+ * 把序列归并到固定 [bucketMs] 时间网格（按 epoch 对齐）：
+ *  - 每个桶的时间 = 桶起点 + bucketMs/2，桶内多个采样取均值；
+ *  - 只有存在采样点的桶才会输出，桶之间不会因为空档产生 null；某序列桶内无值才为 null；
+ *  - 过去桶的成员集合固定不变（新点只会落入更晚的桶或当前桶），所以曲线左移时已画出的部分形状不变；
+ *  - 采样间隔 ≥ bucketMs（如 0.5s / 1s / 2s）时每桶恰好 1 个点，点间距保持真实采样间隔。
+ */
+private fun bucketize(
+    series: List<ChartSeries>,
+    timestamps: List<Long>,
+    bucketMs: Long
+): Pair<List<ChartSeries>, List<Long>> {
+    val n = timestamps.size
+    if (n == 0 || series.isEmpty()) return Pair(series, timestamps)
+    val bucketOf = IntArray(n)
+    val bucketTs = ArrayList<Long>()
+    var lastId = Long.MIN_VALUE
+    var cur = -1
+    val half = bucketMs / 2
+    for (i in 0 until n) {
+        val id = Math.floorDiv(timestamps[i], bucketMs)
+        if (id != lastId) {
+            lastId = id
+            cur++
+            bucketTs.add(id * bucketMs + half)
+        }
+        bucketOf[i] = cur
     }
-    out[out.size - 1] = ts.last()
-    return out
+    val count = bucketTs.size
+    val out = series.map { s ->
+        val sum = FloatArray(count)
+        val cnt = IntArray(count)
+        for (i in 0 until n) {
+            val v = s.values.getOrNull(i)
+            if (v != null) {
+                val bi = bucketOf[i]
+                sum[bi] += v
+                cnt[bi]++
+            }
+        }
+        val vals = ArrayList<Float?>(count)
+        for (j in 0 until count) {
+            vals.add(if (cnt[j] > 0) sum[j] / cnt[j] else null)
+        }
+        s.copy(values = vals)
+    }
+    return Pair(out, bucketTs)
 }

@@ -10,7 +10,7 @@
 
 - 目标设备：OnePlus 13 / 骁龙 8 Elite (SM8750) / Android 15+，包名 `com.yykkxx.npumonitor`
 - 仓库：https://github.com/yykkxx/NpuMonitor
-- 当前版本：**1.6.0（versionCode 14）**
+- 当前版本：**1.6.1（versionCode 15）**
 - 技术栈：Kotlin + Jetpack Compose + **Material Design 3**（默认亮色，可切暗色），minSdk 26 / targetSdk 34，AGP 8.3.1，Gradle 8.4，JDK 17
 
 ## 2. 构建环境（沙箱内已装好，直接可用）
@@ -44,7 +44,7 @@ cd /workspace/NpuMonitor
 | `MonitorService.kt` | 前台服务：`monitorLoop()` 主循环、`ensureSession()` 维护守护进程（动态模式下按负载重建间隔）、`handleDaemonBlock()` 解析提交、`oneShotCycle()` 逐次采样回退、`dynamicIntervalMs()`、健康检查（9s 首包 / 7s 心跳）、通知（点击开关悬浮窗） |
 | `MonitorRepository.kt` | 全局 `StateFlow<MonitorState>`；图表历史只保留最近 120 秒（`WINDOW_MS = 120_000`，上限 1500 点）；每次采样同时调用 `RecordStore.add()` 做后台详细记录 |
 | `MainActivity.kt` | 全部 Compose UI：顶栏（标题 + 悬浮窗/主题圆形图标按钮）+ 圆环仪表主状态卡（迷你曲线含 NPU/HMX/HVX/Q6 标量，Q6 按 `q6Scale` 归一化到 0~100%）+ 底部三栏 NavigationBar（概览 / 图表 / 控制）；「详细记录」二级全屏 Dialog；自绘图标 `OverlayGlyph / ThemeGlyph / NavGlyph / InfoGlyph`；自动开始监控、自动检测权限、自动检查更新、CSV 导出、备份恢复、诊断 |
-| `Charts.kt` | `LineChartCard`（刻度/峰值/均值/平滑曲线/数据点）、`CompactLineChart`、`historySeries()`；x 轴按 `timestamps` 真实时间映射到 `windowMs`（默认 120s）固定滑动窗口，先按桶平均降采样到 320 点，绘制用单调三次插值 `smoothPath()` |
+| `Charts.kt` | `LineChartCard`、`CompactLineChart`、`historySeries()`；x 轴按 `timestamps` 真实时间映射：数据不足 `windowMs`（120s）按实际跨度铺满，达到后固定窗口左移。绘制前先 `bucketize()` 聚合成绝对时间 250ms 网格（过去桶固定不变），再 `smoothSeries()` 做 [1,2,3,2,1] 加权滑动平均，最后 `smoothPath()` 单调三次插值；统计用原始值 |
 | `SparklineView.kt` | 悬浮窗用的轻量自定义 View 曲线（不依赖 Compose） |
 | `OverlayManager.kt` | `TYPE_APPLICATION_OVERLAY` 悬浮窗，纯 View 构建；窗口宽度必须写成**像素值 = 屏宽 × 30%**（`WindowManager.LayoutParams.width` 不能用 `WRAP_CONTENT`，否则 MATCH_PARENT 子视图会被按屏宽测量撑满屏幕），折叠态仅标题 + 大数字 + 22dp 曲线，展开显示系统/温度迷你曲线；250ms 节流刷新 |
 | `OwnUsage.kt` | 本应用自身 CPU%（`/proc/self/stat` 差分）与内存 MB |
@@ -56,7 +56,7 @@ cd /workspace/NpuMonitor
 ## 4. 关键行为约定（改代码前必读）
 
 - **权限**：自动模式 = Root 优先，否则已授权的 Shizuku/Sui；两者互为回退。Root 只自动探测一次，避免反复弹授权框；用户在「控制」页点「检测 Root」刷新缓存。Shizuku 须以 root 身份启动（或装 Sui 模块）才能读 debugfs。
-- **图表窗口**：所有界面曲线固定显示最近 2 分钟（`DEFAULT_WINDOW_MS = 120_000`），按时间戳定位 x、旧点自动移出；不要改回按点索引铺满（会导致采样率变化时点距失真、只增不减）。详细记录走 `RecordStore`（二级页面查看/导出），不要塞进 `history`。
+- **图表窗口**：所有界面曲线显示最近 2 分钟（`DEFAULT_WINDOW_MS = 120_000`）；数据不足 2 分钟时用实际跨度铺满，满 2 分钟后固定窗口、旧点从左移出。**禁止按“当前点数”动态分桶降采样**（会让左移中的曲线反复变形），必须用按 epoch 对齐的固定 250ms 网格 `bucketize()`；平滑只作用于绘图副本，统计/CSV 用原始值。详细记录走 `RecordStore`（二级页面查看/导出），不要塞进 `history`。
 - **采样**：默认「动态」档在 **2000ms ~ 100ms** 浮动：
   `≥60% 或跳变≥15% → 100ms；≥40%/≥10% → 200ms；≥20%/≥5% → 500ms；≥8% → 1s；否则 2s`。
   固定档可选 0.1s / 0.2s / 0.5s / 1s / 2s / 5s。守护进程按当前目标间隔重建，不必为每个样本重启进程。
