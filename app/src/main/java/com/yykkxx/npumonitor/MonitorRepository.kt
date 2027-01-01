@@ -12,7 +12,9 @@ object MonitorRepository {
     private val _state = MutableStateFlow(MonitorState())
     val state: StateFlow<MonitorState> = _state.asStateFlow()
 
-    private const val MAX_HISTORY = 300
+    /** 图表与内存历史只保留最近 2 分钟（滑动窗口），旧点自动移出。 */
+    private const val WINDOW_MS = 120_000L
+    private const val MAX_HISTORY = 1500
 
     @Synchronized
     fun onSample(backend: String, sample: Sample) {
@@ -41,7 +43,12 @@ object MonitorRepository {
             appCpuPct = sample.appCpuPct,
             appMemMb = sample.appMemMb
         )
-        val newHistory = (old.history + point).takeLast(MAX_HISTORY)
+        val cutoff = now - WINDOW_MS
+        val newHistory = (old.history + point)
+            .filter { it.ts >= cutoff }
+            .takeLast(MAX_HISTORY)
+        // 详细记录：落在 Service 采样线程里，后台/锁屏时也持续追加（内存 + CSV 文件）
+        RecordStore.add(backend, point)
         _state.value = old.copy(
             running = true,
             backend = backend,

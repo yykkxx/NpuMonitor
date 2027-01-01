@@ -1,12 +1,12 @@
 {
-  "versionCode": 13,
-  "versionName": "1.5.0",
-  "tag": "v1.5.0",
+  "versionCode": 14,
+  "versionName": "1.6.0",
+  "tag": "v1.6.0",
   "apkUrls": [
-    "https://github.com/yykkxx/NpuMonitor/releases/download/v1.5.0/app-release.apk",
-    "https://gh-proxy.com/https://github.com/yykkxx/NpuMonitor/releases/download/v1.5.0/app-release.apk",
-    "https://ghfast.top/https://github.com/yykkxx/NpuMonitor/releases/download/v1.5.0/app-release.apk",
-    "https://ghproxy.net/https://github.com/yykkxx/NpuMonitor/releases/download/v1.5.0/app-release.apk"
+    "https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.0/app-release.apk",
+    "https://gh-proxy.com/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.0/app-release.apk",
+    "https://ghfast.top/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.0/app-release.apk",
+    "https://ghproxy.net/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.0/app-release.apk"
   ],
-  "notes": "1. 界面重构，参考 KernelSU / BakaSU：顶栏圆形图标按钮（悬浮窗/主题）、圆环仪表主状态卡、底部三栏导航、统一大圆角卡片与配色层次。2. 功能全部保留。"
+  "notes": "1. 所有曲线改为最近 2 分钟滑动窗口（旧点自动移出），按真实时间轴映射并平滑绘制数据点，采样率不同点距不同。2. 图表页新增「详细记录表」二级页面，后台持续记录最近 2000 条并可导出 CSV。3. 每个监测量可点击查看说明，概览页新增指标说明卡片。"
 }

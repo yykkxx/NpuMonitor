@@ -15,7 +15,7 @@
 
 
 - 包名：`com.yykkxx.npumonitor`
-- 版本：`1.5.0`（versionCode 13）
+- 版本：`1.6.0`（versionCode 14）
 - 最低系统：Android 8.0（API 26），目标 API 34
 - 技术栈：Kotlin 1.9.22 + Jetpack Compose（Material3）+ 前台服务 + 原生 WindowManager 悬浮窗
 - 依赖权限：Root（`su`）或 Shizuku；悬浮窗权限；通知权限
@@ -57,7 +57,7 @@ debugfs 挂载点从 `/proc/mounts` 中按 `fstype=debugfs` 动态查找（默�
 
 ### 主界面（Material 3 · KernelSU / BakaSU 风格）
 - **顶部**：24sp 大标题「NPU 监视器」+ 副标题；右上角两个 36dp 圆形图标按钮（悬浮窗开关、亮/暗主题切换），自绘图标不依赖图标库。
-- **主状态卡（固定）**：68dp 圆环仪表（NPU 利用率、进度弧）、状态胶囊（Root / Shizuku / Sui + 当前采样间隔）、HMX/HVX/Q6/CDSP/电源 5 个指标块、NPU/HMX/HVX 迷你曲线。
+- **主状态卡（固定）**：68dp 圆环仪表（NPU 利用率、进度弧）、状态胶囊（Root / Shizuku / Sui + 当前采样间隔）、HMX/HVX/Q6/CDSP/电源 5 个指标块、NPU/HMX/HVX/Q6 标量迷你曲线（Q6 按窗口峰值向上取整到 1000 的满量程归一化到 0~100%，图例旁标注当前满量程）。
 - **底部导航栏**：三栏 NavigationBar（概览 / 图表 / 控制），带自绘图标与 M3 选中指示器。
 - **概览**：Root / Shizuku/Sui 权限状态、系统占用（CPU/GPU/内存/温度）、CPU 各核心卡片、运行信息（右对齐值）。
 - **图表**：NPU、CPU 各核心、Q6、频率、系统占用、温度、本应用占用共 7 张曲线卡片。
@@ -142,7 +142,7 @@ gradle :app:testDebugUnitTest :app:assembleRelease
 
 当前工作区已构建好：
 - `/workspace/NpuMonitor/app/build/outputs/apk/release/app-release.apk`
-- `/workspace/NpuMonitor-v1.5.0.apk`（发布用副本）
+- `/workspace/NpuMonitor-v1.6.0.apk`（发布用副本）
 
 签名（release，自签名）：
 - keystore：`keystore/npu-monitor.jks`，alias `npumonitor`，store/key 密码均为 `npumonitor`

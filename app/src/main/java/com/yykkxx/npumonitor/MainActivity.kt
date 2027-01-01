@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +48,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -58,6 +61,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -90,6 +94,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -241,6 +246,8 @@ private fun MonitorApp() {
     var showDiag by remember { mutableStateOf(false) }
     var pendingOverlay by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(0) }
+    var metricDoc by remember { mutableStateOf<MetricDocs.Item?>(null) }
+    var showRecords by remember { mutableStateOf(false) }
 
     val currentVersion = remember { UpdateChecker.currentVersion(ctx) }
     var updateUi by remember { mutableStateOf(UpdateUiState()) }
@@ -294,6 +301,21 @@ private fun MonitorApp() {
                     out.write(csv.toByteArray(Charsets.UTF_8))
                 }
             }.onSuccess { toast(ctx, "CSV 已导出（${history.size} 条采样）") }
+                .onFailure { toast(ctx, "导出失败：${it.message}") }
+        }
+    }
+
+    val recordsCsvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            val rows = RecordStore.snapshot()
+            val csv = RecordStore.buildCsv(rows)
+            runCatching {
+                ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(csv.toByteArray(Charsets.UTF_8))
+                }
+            }.onSuccess { toast(ctx, "详细记录已导出（${rows.size} 条）") }
                 .onFailure { toast(ctx, "导出失败：${it.message}") }
         }
     }
@@ -547,6 +569,10 @@ private fun MonitorApp() {
         SystemBarsEffect(darkMode)
         val cs = MaterialTheme.colorScheme
         val hist = state.history
+        val histTs = hist.map { it.ts }
+        // 主状态卡图表中把 Q6（CDSP 标量负载，KCPS）与百分比曲线同图展示：
+        // 取窗口内 Q6 峰值向上取整到 1000 的整数倍作为满量程，线性映射到 0~100%。
+        val q6Scale = max(1000f, ceil((hist.maxOfOrNull { it.q6Kcps ?: 0 } ?: 0) / 1000f) * 1000f)
 
         val cNpu = cs.primary
         val cHmx = if (darkMode) Color(0xFFB39DFF) else Color(0xFF6A4FA3)
@@ -627,7 +653,8 @@ private fun MonitorApp() {
                                     track = cs.surfaceContainerHighest,
                                     color = cs.primary,
                                     textColor = if (util == null) cs.onSurfaceVariant else cs.onSurface,
-                                    dim = cs.onSurfaceVariant
+                                    dim = cs.onSurfaceVariant,
+                                    onClick = { metricDoc = MetricDocs.find("NPU") }
                                 )
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
@@ -667,11 +694,21 @@ private fun MonitorApp() {
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                CompactMetric("HMX", npu.hmxPct?.let { "$it%" } ?: "—", Modifier.weight(1f))
-                                CompactMetric("HVX", npu.hvxPct?.let { "$it%" } ?: "—", Modifier.weight(1f))
-                                CompactMetric("Q6", npu.q6Kcps?.let { "$it" } ?: "—", Modifier.weight(1f))
-                                CompactMetric("CDSP", npu.clkKhz?.let { "${it / 1000}M" } ?: "—", Modifier.weight(1f))
-                                CompactMetric("电源", npu.hmxPower ?: "—", Modifier.weight(1f))
+                                CompactMetric("HMX", npu.hmxPct?.let { "$it%" } ?: "—", Modifier.weight(1f)) {
+                                    metricDoc = MetricDocs.find("HMX")
+                                }
+                                CompactMetric("HVX", npu.hvxPct?.let { "$it%" } ?: "—", Modifier.weight(1f)) {
+                                    metricDoc = MetricDocs.find("HVX")
+                                }
+                                CompactMetric("Q6", npu.q6Kcps?.let { "$it" } ?: "—", Modifier.weight(1f)) {
+                                    metricDoc = MetricDocs.find("Q6")
+                                }
+                                CompactMetric("CDSP", npu.clkKhz?.let { "${it / 1000}M" } ?: "—", Modifier.weight(1f)) {
+                                    metricDoc = MetricDocs.find("CDSP")
+                                }
+                                CompactMetric("电源", npu.hmxPower ?: "—", Modifier.weight(1f)) {
+                                    metricDoc = MetricDocs.find("HMX_PWR")
+                                }
                             }
 
                             Spacer(Modifier.height(10.dp))
@@ -681,9 +718,11 @@ private fun MonitorApp() {
                                 LegendDot(cHmx, "HMX")
                                 Spacer(Modifier.width(8.dp))
                                 LegendDot(cHvx, "HVX")
+                                Spacer(Modifier.width(8.dp))
+                                LegendDot(cWarm, "Q6 标量")
                                 Spacer(Modifier.weight(1f))
                                 Text(
-                                    "HMXclk ${npu.hmxClkKhz?.let { "${it / 1000}M" } ?: "—"} · LPM ${npu.lpmCount ?: "—"}",
+                                    "Q6轴 ${q6Scale.toInt()}K · LPM ${npu.lpmCount ?: "—"}",
                                     color = cs.onSurfaceVariant,
                                     fontSize = 9.sp,
                                     maxLines = 1,
@@ -695,10 +734,14 @@ private fun MonitorApp() {
                                 series = listOf(
                                     historySeries(hist, "NPU", cNpu) { it.npuPct?.toFloat() },
                                     historySeries(hist, "HMX", cHmx) { it.hmxPct?.toFloat() },
-                                    historySeries(hist, "HVX", cHvx) { it.hvxPct?.toFloat() }
+                                    historySeries(hist, "HVX", cHvx) { it.hvxPct?.toFloat() },
+                                    historySeries(hist, "Q6 标量", cWarm) { p ->
+                                        p.q6Kcps?.let { v -> (v / q6Scale * 100f).coerceIn(0f, 100f) }
+                                    }
                                 ),
                                 yMax = 100f,
-                                modifier = Modifier.fillMaxWidth().height(80.dp)
+                                modifier = Modifier.fillMaxWidth().height(80.dp),
+                                timestamps = histTs
                             )
 
                             if (state.error != null) {
@@ -796,6 +839,35 @@ private fun MonitorApp() {
 
                         Spacer(Modifier.height(10.dp))
 
+                        SectionCard(title = "指标说明", subtitle = "每个监测量的含义与作用") {
+                            MetricDocs.items.forEachIndexed { i, item ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Text(
+                                        item.name,
+                                        color = cs.onSurface,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.width(84.dp)
+                                    )
+                                    Text(
+                                        item.desc,
+                                        color = cs.onSurfaceVariant,
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 15.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (i != MetricDocs.items.lastIndex) {
+                                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
                         SectionCard(title = "系统占用", subtitle = "CPU / GPU / 内存 / 温度") {
                             Row(Modifier.fillMaxWidth()) {
                                 MetricCell("CPU", state.sys.cpuPct?.let { String.format("%.0f%%", it) } ?: "—", "整机", Modifier.weight(1f))
@@ -859,9 +931,31 @@ private fun MonitorApp() {
                         }
                     } else if (tab == 1) {
                         // ---------------- 图表 ----------------
+                        Card(
+                            onClick = { showRecords = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = cs.secondaryContainer)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("详细记录表 ›", color = cs.onSecondaryContainer, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "图表只显示最近 2 分钟；完整记录最近 ${RecordStore.MAX_ROWS} 条（后台持续记录）",
+                                        color = cs.onSecondaryContainer.copy(alpha = 0.8f),
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+
                         LineChartCard(
                             title = "NPU 利用率曲线",
-                            subtitle = "最近 ${hist.size} 个采样点 · NPU / HMX / HVX",
+                            subtitle = "max(HMX, HVX) 综合利用率 · 最近 2 分钟滑动窗口",
                             series = listOf(
                                 historySeries(hist, "NPU", cNpu) { it.npuPct?.toFloat() },
                                 historySeries(hist, "HMX", cHmx) { it.hmxPct?.toFloat() },
@@ -870,7 +964,8 @@ private fun MonitorApp() {
                             yMax = 100f,
                             unit = "%",
                             decimals = 0,
-                            chartHeight = 170.dp
+                            chartHeight = 170.dp,
+                            timestamps = histTs
                         )
 
                         Spacer(Modifier.height(10.dp))
@@ -883,7 +978,7 @@ private fun MonitorApp() {
                         val coreColors = listOf(cNpu, cHmx, cHvx, cWarm, cCool, cRose, Color(0xFF7CB342), Color(0xFFFF7043))
                         LineChartCard(
                             title = "CPU 各核心曲线",
-                            subtitle = "core0…core${coreCount - 1} 利用率",
+                            subtitle = "各核心利用率（/proc/stat 差分）· 最近 2 分钟",
                             series = (0 until coreCount).map { i ->
                                 historySeries(hist, "CPU$i", coreColors[i % coreColors.size]) { p ->
                                     p.corePct.getOrNull(i)
@@ -893,7 +988,8 @@ private fun MonitorApp() {
                             unit = "%",
                             decimals = 0,
                             primaryFill = false,
-                            chartHeight = 130.dp
+                            chartHeight = 130.dp,
+                            timestamps = histTs
                         )
 
                         Spacer(Modifier.height(10.dp))
@@ -901,13 +997,14 @@ private fun MonitorApp() {
                         val q6Peak = hist.mapNotNull { it.q6Kcps }.maxOrNull() ?: 0
                         LineChartCard(
                             title = "Q6 标量负载曲线",
-                            subtitle = "Average Q6 load（KCPS）",
+                            subtitle = "DSP 标量核心负载（KCPS）· 最近 2 分钟",
                             series = listOf(historySeries(hist, "Q6", cWarm) { it.q6Kcps?.toFloat() }),
                             yMax = max(1000f, ceil(q6Peak / 1000f) * 1000f),
                             unit = " KCPS",
                             decimals = 0,
                             extraLine = "峰值 ${q6Peak} KCPS",
-                            chartHeight = 110.dp
+                            chartHeight = 110.dp,
+                            timestamps = histTs
                         )
 
                         Spacer(Modifier.height(10.dp))
@@ -921,7 +1018,7 @@ private fun MonitorApp() {
                         )
                         LineChartCard(
                             title = "频率曲线",
-                            subtitle = "CDSP / HMX / GPU（MHz）",
+                            subtitle = "CDSP / HMX / GPU 时钟（MHz）· 最近 2 分钟",
                             series = listOf(
                                 historySeries(hist, "CDSP", cNpu) { it.cdspKhz?.let { v -> v / 1000f } },
                                 historySeries(hist, "HMX", cHmx) { it.hmxClkHz?.let { v -> v / 1000f } },
@@ -931,14 +1028,15 @@ private fun MonitorApp() {
                             unit = " MHz",
                             decimals = 0,
                             primaryFill = false,
-                            chartHeight = 120.dp
+                            chartHeight = 120.dp,
+                            timestamps = histTs
                         )
 
                         Spacer(Modifier.height(10.dp))
 
                         LineChartCard(
                             title = "系统占用曲线",
-                            subtitle = "CPU / GPU / 内存",
+                            subtitle = "整机 CPU / Adreno GPU / 内存 · 最近 2 分钟",
                             series = listOf(
                                 historySeries(hist, "CPU", cWarm) { it.cpuPct },
                                 historySeries(hist, "GPU", cHmx) { it.gpuPct },
@@ -947,7 +1045,8 @@ private fun MonitorApp() {
                             yMax = 100f,
                             unit = "%",
                             decimals = 0,
-                            chartHeight = 120.dp
+                            chartHeight = 120.dp,
+                            timestamps = histTs
                         )
 
                         Spacer(Modifier.height(10.dp))
@@ -955,7 +1054,7 @@ private fun MonitorApp() {
                         val tempPeak = hist.flatMap { listOfNotNull(it.socTempC, it.battTempC) }.maxOrNull() ?: 0f
                         LineChartCard(
                             title = "温度曲线",
-                            subtitle = "SoC 最高温 / 电池温度",
+                            subtitle = "热区最高温 / 电池温度（°C）· 最近 2 分钟",
                             series = listOf(
                                 historySeries(hist, "SoC", cWarm) { it.socTempC },
                                 historySeries(hist, "电池", cCool) { it.battTempC }
@@ -964,20 +1063,22 @@ private fun MonitorApp() {
                             unit = "°C",
                             decimals = 1,
                             extraLine = "峰值 ${String.format(Locale.US, "%.1f", tempPeak)}°C",
-                            chartHeight = 110.dp
+                            chartHeight = 110.dp,
+                            timestamps = histTs
                         )
 
                         Spacer(Modifier.height(10.dp))
 
                         LineChartCard(
                             title = "本应用占用曲线",
-                            subtitle = "监视器自身 CPU 占用（/proc/self/stat）",
+                            subtitle = "监视器自身 CPU%（/proc/self/stat）· 最近 2 分钟",
                             series = listOf(historySeries(hist, "本应用 CPU", cRose) { it.appCpuPct }),
                             yMax = 100f,
                             unit = "%",
                             decimals = 2,
                             extraLine = "内存 ${latestAppMem?.let { String.format(Locale.US, "%.1f MB", it) } ?: "—"}",
-                            chartHeight = 110.dp
+                            chartHeight = 110.dp,
+                            timestamps = histTs
                         )
                     } else {
                         // ---------------- 控制 ----------------
@@ -1307,6 +1408,83 @@ private fun MonitorApp() {
             }
         }
 
+        val doc = metricDoc
+        if (doc != null) {
+            Dialog(onDismissRequest = { metricDoc = null }) {
+                Surface(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = cs.surfaceContainerHigh,
+                    tonalElevation = 2.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(20.dp)) {
+                        Text(doc.name, color = cs.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        Text(doc.desc, color = cs.onSurfaceVariant, fontSize = 13.sp, lineHeight = 19.sp)
+                        Spacer(Modifier.height(12.dp))
+                        TextButton(onClick = { metricDoc = null }, modifier = Modifier.align(Alignment.End)) {
+                            Text("知道了")
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showRecords) {
+            val rows = remember(showRecords) { RecordStore.snapshot() }
+            Dialog(
+                onDismissRequest = { showRecords = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Surface(modifier = Modifier.fillMaxSize(), color = cs.background) {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp)
+                            .padding(top = 16.dp, bottom = 8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("详细记录", color = cs.onSurface, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "后台持续记录 · 最近 ${rows.size} 条（最多 ${RecordStore.MAX_ROWS} 条）· 最新在上",
+                                    color = cs.onSurfaceVariant,
+                                    fontSize = 10.sp
+                                )
+                            }
+                            TextButton(onClick = {
+                                if (rows.isEmpty()) {
+                                    toast(ctx, "暂无记录可导出")
+                                } else {
+                                    val name = "npu_records_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.csv"
+                                    recordsCsvLauncher.launch(name)
+                                }
+                            }) { Text("导出 CSV", fontSize = 12.sp) }
+                            TextButton(onClick = { showRecords = false }) { Text("返回", fontSize = 12.sp) }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        if (rows.isEmpty()) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    "暂无记录：监控运行后会自动记录，App 退到后台也会继续。",
+                                    color = cs.onSurfaceVariant,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                contentPadding = PaddingValues(bottom = 12.dp)
+                            ) {
+                                items(rows.asReversed()) { r -> RecordRowItem(r) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (showDiag) {
             Dialog(onDismissRequest = { showDiag = false }) {
                 Surface(
@@ -1421,21 +1599,34 @@ private fun SectionCard(
 }
 
 @Composable
-private fun CompactMetric(label: String, value: String, modifier: Modifier = Modifier) {
+private fun CompactMetric(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
     val cs = MaterialTheme.colorScheme
     Column(
         modifier = modifier
-            .background(cs.surfaceContainerHighest, RoundedCornerShape(12.dp))
-            .padding(vertical = 6.dp, horizontal = 4.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(cs.surfaceContainerHighest)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(vertical = 6.dp, horizontal = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            label,
-            color = cs.onSurfaceVariant,
-            fontSize = 8.5.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                label,
+                color = cs.onSurfaceVariant,
+                fontSize = 8.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (onClick != null) {
+                Spacer(Modifier.width(1.dp))
+                InfoGlyph(tint = cs.onSurfaceVariant.copy(alpha = 0.7f))
+            }
+        }
         Text(
             value,
             color = cs.onSurface,
@@ -1443,6 +1634,28 @@ private fun CompactMetric(label: String, value: String, modifier: Modifier = Mod
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** 小「ⓘ」信息图标（自绘），提示该指标可点击查看说明。 */
+@Composable
+private fun InfoGlyph(tint: Color) {
+    Canvas(modifier = Modifier.size(8.dp)) {
+        val w = size.width
+        val h = size.height
+        drawCircle(
+            color = tint,
+            radius = w / 2f - 0.6.dp.toPx(),
+            style = Stroke(width = 0.9.dp.toPx())
+        )
+        drawCircle(color = tint, radius = 0.7.dp.toPx(), center = Offset(w / 2f, h * 0.33f))
+        drawLine(
+            color = tint,
+            start = Offset(w / 2f, h * 0.46f),
+            end = Offset(w / 2f, h * 0.72f),
+            strokeWidth = 1.0.dp.toPx(),
+            cap = StrokeCap.Round
         )
     }
 }
@@ -1640,9 +1853,22 @@ private fun ThemeGlyph(dark: Boolean, tint: Color, bg: Color) {
 
 /** NPU 利用率圆环仪表：轨道 + 进度弧 + 中心数字。 */
 @Composable
-private fun NpuRing(util: Int?, track: Color, color: Color, textColor: Color, dim: Color) {
+private fun NpuRing(
+    util: Int?,
+    track: Color,
+    color: Color,
+    textColor: Color,
+    dim: Color,
+    onClick: (() -> Unit)? = null
+) {
     val pct = (util ?: 0).coerceIn(0, 100)
-    Box(modifier = Modifier.size(68.dp), contentAlignment = Alignment.Center) {
+    Box(
+        modifier = Modifier
+            .size(68.dp)
+            .clip(CircleShape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
         Canvas(Modifier.fillMaxSize()) {
             val sw = 6.5.dp.toPx()
             val inset = sw / 2f
@@ -1748,6 +1974,54 @@ private fun NavGlyph(index: Int, tint: Color) {
                 }
             }
         }
+    }
+}
+
+/** 详细记录表的一行（时间 + 通道 + 主要指标压缩显示）。 */
+@Composable
+private fun RecordRowItem(r: RecordStore.Row) {
+    val cs = MaterialTheme.colorScheme
+    val p = r.point
+    val tFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(cs.surfaceContainerLow, RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                tFmt.format(Date(r.ts)),
+                color = cs.onSurface,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                if (r.backend == "root") "Root" else "Shizuku",
+                color = cs.tertiary,
+                fontSize = 9.sp
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                "NPU ${p.npuPct?.let { "$it%" } ?: "—"} · HMX ${p.hmxPct ?: "—"} · HVX ${p.hvxPct ?: "—"}",
+                color = cs.onSurface,
+                fontSize = 10.sp
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "Q6 ${p.q6Kcps ?: "—"} · CDSP ${p.cdspKhz?.let { "${it / 1000}M" } ?: "—"} · " +
+                "CPU ${p.cpuPct?.let { String.format("%.0f%%", it) } ?: "—"} · " +
+                "GPU ${p.gpuPct?.let { String.format("%.0f%%", it) } ?: "—"} · " +
+                "内存 ${p.memPct?.let { String.format("%.0f%%", it) } ?: "—"} · " +
+                "SoC ${p.socTempC?.let { String.format("%.1f°", it) } ?: "—"} · " +
+                "电池 ${p.battTempC?.let { String.format("%.1f°", it) } ?: "—"}",
+            color = cs.onSurfaceVariant,
+            fontSize = 9.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

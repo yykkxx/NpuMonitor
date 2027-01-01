@@ -10,6 +10,11 @@ class NpuApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // 载入上次的详细记录（后台服务持续追加 npu_records.csv）
+        try {
+            RecordStore.init(this)
+        } catch (_: Throwable) {
+        }
         // 提前注册 Shizuku 权限结果监听，避免授权回调丢失；
         // 显式指定主线程 Handler，确保回调里可以安全刷新 Compose 状态与弹 Toast。
         try {

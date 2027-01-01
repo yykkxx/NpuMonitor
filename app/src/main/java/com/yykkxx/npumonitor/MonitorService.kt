@@ -85,7 +85,8 @@ class MonitorService : Service() {
         if (job?.isActive != true) {
             job = scope.launch { monitorLoop() }
         }
-        return START_NOT_STICKY
+        // STICKY：进程被系统回收后自动重启服务，保证后台持续记录不中断
+        return START_STICKY
     }
 
     /** 点击通知：若悬浮窗已显示则隐藏，否则在已授权时显示；未授权则打开应用去授权。 */
@@ -466,6 +467,7 @@ class MonitorService : Service() {
         job?.cancel()
         scope.cancel()
         stopSession()
+        RecordStore.close()
         OverlayManager.hide(this)
         MonitorRepository.setRunning(false)
         try {
