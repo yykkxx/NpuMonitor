@@ -99,7 +99,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -309,14 +311,20 @@ private fun MonitorApp() {
         ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
         if (uri != null) {
-            val rows = RecordStore.snapshot()
-            val csv = RecordStore.buildCsv(rows)
-            runCatching {
-                ctx.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(csv.toByteArray(Charsets.UTF_8))
+            // 导出全部历史（流式读取所有记录文件，不受内存 2000 条限制），在 IO 线程执行
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        var n = 0
+                        ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                            n = RecordStore.exportAllTo(ctx, out)
+                        }
+                        n
+                    }
                 }
-            }.onSuccess { toast(ctx, "详细记录已导出（${rows.size} 条）") }
-                .onFailure { toast(ctx, "导出失败：${it.message}") }
+                res.onSuccess { n -> toast(ctx, "已导出全部记录（${n} 条）") }
+                    .onFailure { toast(ctx, "导出失败：${it.message}") }
+            }
         }
     }
 
@@ -947,7 +955,7 @@ private fun MonitorApp() {
                                 Column(Modifier.weight(1f)) {
                                     Text("详细记录表 ›", color = cs.onSecondaryContainer, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        "图表只显示最近 2 分钟；完整记录最近 ${RecordStore.MAX_ROWS} 条（后台持续记录）",
+                                        "图表只显示最近 2 分钟；详细记录后台持续保存，导出包含全部历史",
                                         color = cs.onSecondaryContainer.copy(alpha = 0.8f),
                                         fontSize = 10.sp
                                     )
@@ -1435,6 +1443,7 @@ private fun MonitorApp() {
 
         if (showRecords) {
             val rows = remember(showRecords) { RecordStore.snapshot() }
+            val totalBytes = remember(showRecords) { RecordStore.totalBytes(ctx) }
             Dialog(
                 onDismissRequest = { showRecords = false },
                 properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -1450,19 +1459,19 @@ private fun MonitorApp() {
                             Column(Modifier.weight(1f)) {
                                 Text("详细记录", color = cs.onSurface, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                 Text(
-                                    "后台持续记录 · 最近 ${rows.size} 条（最多 ${RecordStore.MAX_ROWS} 条）· 最新在上",
+                                    "后台持续记录 · 列表显示最近 ${rows.size} 条 · 历史文件 ${formatBytes(totalBytes)} · 导出含全部",
                                     color = cs.onSurfaceVariant,
                                     fontSize = 10.sp
                                 )
                             }
                             TextButton(onClick = {
-                                if (rows.isEmpty()) {
+                                if (rows.isEmpty() && totalBytes <= 0L) {
                                     toast(ctx, "暂无记录可导出")
                                 } else {
                                     val name = "npu_records_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.csv"
                                     recordsCsvLauncher.launch(name)
                                 }
-                            }) { Text("导出 CSV", fontSize = 12.sp) }
+                            }) { Text("导出全部 CSV", fontSize = 12.sp) }
                             TextButton(onClick = { showRecords = false }) { Text("返回", fontSize = 12.sp) }
                         }
                         Spacer(Modifier.height(8.dp))
@@ -2028,3 +2037,9 @@ private fun RecordRowItem(r: RecordStore.Row) {
     }
 }
 
+/** 文件大小格式化（B / KB / MB）。 */
+private fun formatBytes(v: Long): String = when {
+    v >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", v / 1024f / 1024f)
+    v >= 1024L -> String.format(Locale.US, "%.0f KB", v / 1024f)
+    else -> "$v B"
+}

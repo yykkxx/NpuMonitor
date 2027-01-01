@@ -126,7 +126,6 @@ class SparklineView @JvmOverloads constructor(
             // 末端圆点
             fillPaint.shader = null
             fillPaint.color = s.color
-            canvas.drawCircle(lastX, lastY, 2.4f * density, fillPaint)
         }
     }
 }

@@ -1,12 +1,12 @@
 {
-  "versionCode": 16,
-  "versionName": "1.6.2",
-  "tag": "v1.6.2",
+  "versionCode": 17,
+  "versionName": "1.6.3",
+  "tag": "v1.6.3",
   "apkUrls": [
-    "https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.2/app-release.apk",
-    "https://gh-proxy.com/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.2/app-release.apk",
-    "https://ghfast.top/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.2/app-release.apk",
-    "https://ghproxy.net/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.2/app-release.apk"
+    "https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.3/app-release.apk",
+    "https://gh-proxy.com/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.3/app-release.apk",
+    "https://ghfast.top/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.3/app-release.apk",
+    "https://ghproxy.net/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.3/app-release.apk"
   ],
-  "notes": "1. 修复固定 100ms 采样时“采几个点停一段”的节奏问题：守护脚本改用 shell 内建 read（不再 fork cat/head），每轮仅 sleep 一个外部命令，节拍稳定。2. 其余同 v1.6.1。"
+  "notes": "1. 图表不再绘制数据点，只描平滑曲线（含悬浮窗迷你曲线）。2. 详细记录按天永久保存，导出改为流式导出全部历史（不再限于 2000 条）。3. 其余同 v1.6.2。"
 }

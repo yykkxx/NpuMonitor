@@ -4,7 +4,7 @@
 
 # NPU 监视器（OnePlus 13 / 骁龙 8 Elite）
 
-一个原生 Android 监控 App：用 **Root 或 Shizuku** 读取高通内核暴露的 CDSP/Hexagon NPU 统计节点，在应用内和 **Scene 风格悬浮窗** 中实时显示 NPU 利用率、HMX/HVX/Q6、CDSP 频率，以及 CPU（整机 + 各核心）、GPU 占用与频率、内存、温度等系统占用，并提供多条历史曲线、本应用自身占用曲线与 CSV 导出。
+一个原生 Android 监控 App：用 **Root 或 Shizuku** 读取高通内核暴露的 CDSP/Hexagon NPU 统计节点，在应用内和 **Scene 风格悬浮窗** 中实时显示 NPU 利用率、HMX/HVX/Q6、CDSP 频率，以及 CPU（整机 + 各核心）、GPU 占用与频率、内存、温度等系统占用，并提供多条历史曲线（最近 2 分钟滑动窗口）、指标说明、本应用自身占用曲线、后台持续保存的详细记录与 CSV 导出。
 
 - **默认亮色主题，遵循 Material Design 3**；顶栏开关可切换亮/暗主题，悬浮窗同步换肤。
 - **进入应用自动开始监控**，并自动检测 Root 与 Shizuku / Sui 状态，无需手动点击“开始监控”。
@@ -15,7 +15,7 @@
 
 
 - 包名：`com.yykkxx.npumonitor`
-- 版本：`1.6.2`（versionCode 16）
+- 版本：`1.6.3`（versionCode 17）
 - 最低系统：Android 8.0（API 26），目标 API 34
 - 技术栈：Kotlin 1.9.22 + Jetpack Compose（Material3）+ 前台服务 + 原生 WindowManager 悬浮窗
 - 依赖权限：Root（`su`）或 Shizuku；悬浮窗权限；通知权限
@@ -59,22 +59,27 @@ debugfs 挂载点从 `/proc/mounts` 中按 `fstype=debugfs` 动态查找（默�
 - **顶部**：24sp 大标题「NPU 监视器」+ 副标题；右上角两个 36dp 圆形图标按钮（悬浮窗开关、亮/暗主题切换），自绘图标不依赖图标库。
 - **主状态卡（固定）**：68dp 圆环仪表（NPU 利用率、进度弧）、状态胶囊（Root / Shizuku / Sui + 当前采样间隔）、HMX/HVX/Q6/CDSP/电源 5 个指标块、NPU/HMX/HVX/Q6 标量迷你曲线（Q6 按窗口峰值向上取整到 1000 的满量程归一化到 0~100%，图例旁标注当前满量程）。
 - **底部导航栏**：三栏 NavigationBar（概览 / 图表 / 控制），带自绘图标与 M3 选中指示器。
-- **概览**：Root / Shizuku/Sui 权限状态、系统占用（CPU/GPU/内存/温度）、CPU 各核心卡片、运行信息（右对齐值）。
-- **图表**：NPU、CPU 各核心、Q6、频率、系统占用、温度、本应用占用共 7 张曲线卡片。
+- **概览**：Root / Shizuku/Sui 权限状态、**指标说明**（逐条解释每个监测量的含义与作用）、系统占用（CPU/GPU/内存/温度）、CPU 各核心卡片、运行信息（右对齐值）。主状态卡圆环与 5 个指标块也可点击弹出对应说明。
+- **图表**：NPU、CPU 各核心、Q6、频率、系统占用、温度、本应用占用共 7 张曲线卡片；顶部「详细记录表 ›」进入二级页面查看完整记录。
 - **控制**：应用更新、开始/停止监控、悬浮窗、采样间隔、权限通道、导出 CSV、备份/恢复、诊断、权限操作。
 - **配色**：补齐 M3 `surfaceContainerLowest…Highest / surfaceDim / surfaceBright / surfaceTint` 角色，卡片（surfaceContainerLow）与背景层次协调，亮/暗双主题均如此。
 - **历史曲线**：
   1. NPU 利用率曲线（NPU / HMX / HVX）
-  2. Q6 标量负载曲线（KCPS）
-  3. 系统占用曲线（CPU / GPU / 内存）
-  4. 温度曲线（SoC / 电池）
-  5. 本应用占用曲线（监视器自身 CPU%，并显示内存 MB）
-  每条曲线带当前值、峰值、均值、纵轴刻度与填充渐变，最多保留 180 个采样点。
+  2. CPU 各核心曲线（最多 8 核）
+  3. Q6 标量负载曲线（KCPS）
+  4. 频率曲线（CDSP / HMX / GPU MHz）
+  5. 系统占用曲线（CPU / GPU / 内存）
+  6. 温度曲线（SoC / 电池）
+  7. 本应用占用曲线（监视器自身 CPU% 与内存 MB）
+  - 全部曲线固定显示**最近 2 分钟**滑动窗口：数据不足 120 秒时按实际跨度铺满，满 120 秒后旧点从左侧移出；
+  - x 轴按真实时间戳映射，采样率不同点距不同；数据先按绝对时间 250ms 网格聚合，再做 `[1,2,3,2,1]` 加权滑动平均并用单调三次插值**拟合成平滑曲线**（不绘制数据点）；
+  - 每条曲线带当前值、峰值、均值、纵轴刻度与填充渐变，底部显示起止真实时间。
 - **运行信息**：设备、系统版本、debugfs 节点、历史点数、本应用占用、采样间隔。
 - **自动开始**：进入 App 即启动前台监控服务（首次会请求通知权限），无需点击“开始监控”。\n- **右上角快捷开关**：标题栏右侧并排放置「悬浮窗开关」与「暗色模式开关」，一键显示/隐藏悬浮窗；未授权时会跳转系统授权页。
 - **通知栏开关**：点击前台服务通知主体即可显示 / 隐藏悬浮窗；未授予悬浮窗权限时会打开 App 走授权流程。通知内另有“打开应用”“停止监控”操作。
-- **监控控制**：开始/停止前台服务；显示/隐藏悬浮窗；采样间隔 0.5s / 1s / 2s / 5s；权限通道 自动 / 仅 Root / 仅 Shizuku。
-- **CSV 导出**：一键把当前历史导出为 UTF-8 BOM 的 CSV（时间、NPU/HMX/HVX/Q6、CDSP/HMX 频率、电源、LPM、整机 CPU、GPU 与 GPU 频率、内存、温度、本应用 CPU/内存，以及 `core0_pct…coreN_pct`、`core0_mhz…coreN_mhz` 动态列）。
+- **监控控制**：开始/停止前台服务；显示/隐藏悬浮窗；采样间隔（动态 / 0.1s / 0.2s / 0.5s / 1s / 2s / 5s）；权限通道 自动 / 仅 Root / 仅 Shizuku/Sui。
+- **CSV 导出**：控制页一键把最近 2 分钟历史导出为 UTF-8 BOM 的 CSV（含各核心动态列）；**详细记录页的「导出全部 CSV」会流式导出从首次运行以来的全部历史记录**（按天存储的文件 + 旧版记录文件，不受内存 2000 条限制）。
+- **后台详细记录**：采样线程持续写入 `filesDir/records/npu_records_YYYYMMDD.csv`（只追加、不轮转、不删除），App 退后台/锁屏照常记录，重启后自动载入；二级页面展示最近 2000 条与历史文件大小。
 - **备份与恢复**：设置导出为 JSON 文件 / 从文件恢复（`interval_ms`、`backend`、悬浮窗位置与展开状态）。
 - **诊断信息**：一键生成 Root、Shizuku、debugfs 挂载点、节点路径、偏好、原始采样输出的报告；支持复制与系统分享，方便排障与留档。
 
@@ -142,7 +147,7 @@ gradle :app:testDebugUnitTest :app:assembleRelease
 
 当前工作区已构建好：
 - `/workspace/NpuMonitor/app/build/outputs/apk/release/app-release.apk`
-- `/workspace/NpuMonitor-v1.6.2.apk`（发布用副本）
+- `/workspace/NpuMonitor-v1.6.3.apk`（发布用副本）
 
 签名（release，自签名）：
 - keystore：`keystore/npu-monitor.jks`，alias `npumonitor`，store/key 密码均为 `npumonitor`
