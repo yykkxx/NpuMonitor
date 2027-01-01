@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -250,6 +251,10 @@ private fun MonitorApp() {
     var tab by remember { mutableStateOf(0) }
     var metricDoc by remember { mutableStateOf<MetricDocs.Item?>(null) }
     var showRecords by remember { mutableStateOf(false) }
+    var showManage by remember { mutableStateOf(false) }
+    var manageTick by remember { mutableStateOf(0) }
+    var confirmDeleteAll by remember { mutableStateOf(false) }
+    var confirmDeleteOld by remember { mutableStateOf(false) }
 
     val currentVersion = remember { UpdateChecker.currentVersion(ctx) }
     var updateUi by remember { mutableStateOf(UpdateUiState()) }
@@ -529,6 +534,11 @@ private fun MonitorApp() {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                // 每次回到前台（打开应用）：若距上次记录会话已断开则开启新会话
+                try {
+                    RecordStore.beginSession()
+                } catch (_: Throwable) {
+                }
                 overlayPerm = Settings.canDrawOverlays(ctx)
                 shizukuText = Privilege.shizukuSummary(ctx)
                 if (!MonitorRepository.state.value.running) {
@@ -1442,8 +1452,8 @@ private fun MonitorApp() {
         }
 
         if (showRecords) {
-            val rows = remember(showRecords) { RecordStore.snapshot() }
-            val totalBytes = remember(showRecords) { RecordStore.totalBytes(ctx) }
+            val rows = remember(showRecords, manageTick) { RecordStore.snapshot() }
+            val totalBytes = remember(showRecords, manageTick) { RecordStore.totalBytes(ctx) }
             Dialog(
                 onDismissRequest = { showRecords = false },
                 properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -1464,17 +1474,23 @@ private fun MonitorApp() {
                                     fontSize = 10.sp
                                 )
                             }
-                            TextButton(onClick = {
-                                if (rows.isEmpty() && totalBytes <= 0L) {
-                                    toast(ctx, "暂无记录可导出")
-                                } else {
-                                    val name = "npu_records_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.csv"
-                                    recordsCsvLauncher.launch(name)
-                                }
-                            }) { Text("导出全部 CSV", fontSize = 12.sp) }
+                            TextButton(onClick = { showManage = true }) { Text("管理", fontSize = 12.sp) }
                             TextButton(onClick = { showRecords = false }) { Text("返回", fontSize = 12.sp) }
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(
+                                onClick = {
+                                    if (rows.isEmpty() && totalBytes <= 0L) {
+                                        toast(ctx, "暂无记录可导出")
+                                    } else {
+                                        val name = "npu_records_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.csv"
+                                        recordsCsvLauncher.launch(name)
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                            ) { Text("导出全部 CSV", fontSize = 11.sp) }
+                        }
+                        Spacer(Modifier.height(4.dp))
                         if (rows.isEmpty()) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text(
@@ -1495,6 +1511,141 @@ private fun MonitorApp() {
                     }
                 }
             }
+        }
+
+        if (showManage) {
+            val sessionList = remember(showManage, manageTick) { RecordStore.sessionsSnapshot() }
+            val totalBytesM = remember(showManage, manageTick) { RecordStore.totalBytes(ctx) }
+            Dialog(
+                onDismissRequest = { showManage = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Surface(modifier = Modifier.fillMaxSize(), color = cs.background) {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp)
+                            .padding(top = 16.dp, bottom = 8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("记录管理", color = cs.onSurface, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "${sessionList.size} 次记录会话 · 历史文件 ${formatBytes(totalBytesM)} · 每次打开应用算一次",
+                                    color = cs.onSurfaceVariant,
+                                    fontSize = 10.sp
+                                )
+                            }
+                            TextButton(onClick = { showManage = false }) { Text("返回", fontSize = 12.sp) }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(cs.surfaceContainerLow, RoundedCornerShape(18.dp))
+                                .padding(14.dp)
+                        ) {
+                            Text("删除", color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    onClick = { confirmDeleteOld = true },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(vertical = 8.dp)
+                                ) { Text("删除 10 天前", fontSize = 12.sp) }
+                                Button(
+                                    onClick = { confirmDeleteAll = true },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(vertical = 8.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = cs.errorContainer,
+                                        contentColor = cs.onErrorContainer
+                                    )
+                                ) { Text("全部删除", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "删除后不可恢复；「删除 10 天前」保留最近 10 天的记录。两种删除都需要二次确认。",
+                                color = cs.onSurfaceVariant,
+                                fontSize = 10.sp
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        if (sessionList.isEmpty()) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("暂无记录会话", color = cs.onSurfaceVariant, fontSize = 12.sp)
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                contentPadding = PaddingValues(bottom = 12.dp)
+                            ) {
+                                items(sessionList.size) { idx ->
+                                    val s = sessionList[sessionList.size - 1 - idx]
+                                    SessionRowItem(s, sessionList.size - idx)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (confirmDeleteAll) {
+            AlertDialog(
+                onDismissRequest = { confirmDeleteAll = false },
+                title = { Text("确认全部删除？") },
+                text = {
+                    Text(
+                        "将删除全部历史记录文件与所有记录会话（共 ${RecordStore.sessionsSnapshot().size} 次会话），删除后不可恢复。"
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmDeleteAll = false
+                        scope.launch {
+                            withContext(Dispatchers.IO) { RecordStore.deleteAll(ctx) }
+                            manageTick++
+                            toast(ctx, "已删除全部历史记录")
+                        }
+                    }) { Text("确认删除", color = cs.error, fontWeight = FontWeight.SemiBold) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDeleteAll = false }) { Text("取消") }
+                }
+            )
+        }
+
+        if (confirmDeleteOld) {
+            AlertDialog(
+                onDismissRequest = { confirmDeleteOld = false },
+                title = { Text("确认删除 10 天前的记录？") },
+                text = {
+                    val cutoff = System.currentTimeMillis() - 10L * 24 * 3600 * 1000
+                    Text(
+                        "将删除 ${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(cutoff))} 之前的记录与会话，" +
+                            "最近 10 天的记录保留。删除后不可恢复。"
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmDeleteOld = false
+                        scope.launch {
+                            val cutoff = System.currentTimeMillis() - 10L * 24 * 3600 * 1000
+                            val removed = withContext(Dispatchers.IO) { RecordStore.deleteOlderThan(ctx, cutoff) }
+                            manageTick++
+                            toast(
+                                ctx,
+                                if (removed > 0) "已删除 10 天前的记录（$removed 次会话）" else "没有 10 天前的记录可删除"
+                            )
+                        }
+                    }) { Text("确认删除", color = cs.error, fontWeight = FontWeight.SemiBold) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDeleteOld = false }) { Text("取消") }
+                }
+            )
         }
 
         if (showDiag) {
@@ -2043,3 +2194,43 @@ private fun formatBytes(v: Long): String = when {
     v >= 1024L -> String.format(Locale.US, "%.0f KB", v / 1024f)
     else -> "$v B"
 }
+
+/** 记录管理页的会话行：一次打开应用/开始记录算一次会话。 */
+@Composable
+private fun SessionRowItem(s: RecordStore.Session, ordinal: Int) {
+    val cs = MaterialTheme.colorScheme
+    val fmt = remember { SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()) }
+    val durSec = ((s.endTs - s.startTs) / 1000L).coerceAtLeast(0L)
+    val durText = when {
+        durSec >= 3600 -> "${durSec / 3600}h ${(durSec % 3600) / 60}m"
+        durSec >= 60 -> "${durSec / 60}m ${durSec % 60}s"
+        else -> "${durSec}s"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(cs.surfaceContainerLow, RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("#$ordinal", color = cs.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    fmt.format(Date(s.startTs)),
+                    color = cs.onSurface,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Text(
+                "到 ${fmt.format(Date(s.endTs))} · 持续 $durText",
+                color = cs.onSurfaceVariant,
+                fontSize = 10.sp
+            )
+        }
+        Text("${s.count} 条", color = cs.onSurfaceVariant, fontSize = 10.sp)
+    }
+}
+

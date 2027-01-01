@@ -1,12 +1,12 @@
 {
-  "versionCode": 17,
-  "versionName": "1.6.3",
-  "tag": "v1.6.3",
+  "versionCode": 18,
+  "versionName": "1.7.0",
+  "tag": "v1.7.0",
   "apkUrls": [
-    "https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.3/app-release.apk",
-    "https://gh-proxy.com/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.3/app-release.apk",
-    "https://ghfast.top/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.3/app-release.apk",
-    "https://ghproxy.net/https://github.com/yykkxx/NpuMonitor/releases/download/v1.6.3/app-release.apk"
+    "https://github.com/yykkxx/NpuMonitor/releases/download/v1.7.0/app-release.apk",
+    "https://gh-proxy.com/https://github.com/yykkxx/NpuMonitor/releases/download/v1.7.0/app-release.apk",
+    "https://ghfast.top/https://github.com/yykkxx/NpuMonitor/releases/download/v1.7.0/app-release.apk",
+    "https://ghproxy.net/https://github.com/yykkxx/NpuMonitor/releases/download/v1.7.0/app-release.apk"
   ],
-  "notes": "1. 图表不再绘制数据点，只描平滑曲线（含悬浮窗迷你曲线）。2. 详细记录按天永久保存，导出改为流式导出全部历史（不再限于 2000 条）。3. 其余同 v1.6.2。"
+  "notes": "1. 新增记录管理界面：按会话（每次打开应用）查看记录起止/时长/条数，支持「删除 10 天前」与「全部删除」，均二次确认。2. 其余同 v1.6.3。"
 }

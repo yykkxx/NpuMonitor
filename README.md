@@ -15,7 +15,7 @@
 
 
 - 包名：`com.yykkxx.npumonitor`
-- 版本：`1.6.3`（versionCode 17）
+- 版本：`1.7.0`（versionCode 18）
 - 最低系统：Android 8.0（API 26），目标 API 34
 - 技术栈：Kotlin 1.9.22 + Jetpack Compose（Material3）+ 前台服务 + 原生 WindowManager 悬浮窗
 - 依赖权限：Root（`su`）或 Shizuku；悬浮窗权限；通知权限
@@ -79,7 +79,8 @@ debugfs 挂载点从 `/proc/mounts` 中按 `fstype=debugfs` 动态查找（默�
 - **通知栏开关**：点击前台服务通知主体即可显示 / 隐藏悬浮窗；未授予悬浮窗权限时会打开 App 走授权流程。通知内另有“打开应用”“停止监控”操作。
 - **监控控制**：开始/停止前台服务；显示/隐藏悬浮窗；采样间隔（动态 / 0.1s / 0.2s / 0.5s / 1s / 2s / 5s）；权限通道 自动 / 仅 Root / 仅 Shizuku/Sui。
 - **CSV 导出**：控制页一键把最近 2 分钟历史导出为 UTF-8 BOM 的 CSV（含各核心动态列）；**详细记录页的「导出全部 CSV」会流式导出从首次运行以来的全部历史记录**（按天存储的文件 + 旧版记录文件，不受内存 2000 条限制）。
-- **后台详细记录**：采样线程持续写入 `filesDir/records/npu_records_YYYYMMDD.csv`（只追加、不轮转、不删除），App 退后台/锁屏照常记录，重启后自动载入；二级页面展示最近 2000 条与历史文件大小。
+- **后台详细记录**：采样线程持续写入 `filesDir/records/npu_records_YYYYMMDD.csv`（只追加、不轮转、不自动删除），App 退后台/锁屏照常记录，重启后自动载入；二级页面展示最近 2000 条与历史文件大小。
+- **记录管理**：详细记录页右上「管理」进入；每次打开应用（开始记录）记作一次会话（`records/sessions.txt` 保存起止时间与条数），列表显示每次会话的起止、时长与条数；支持「删除 10 天前」与「全部删除」，均带二次确认（删除前会显示将删除的范围，确认后执行并刷新列表）。
 - **备份与恢复**：设置导出为 JSON 文件 / 从文件恢复（`interval_ms`、`backend`、悬浮窗位置与展开状态）。
 - **诊断信息**：一键生成 Root、Shizuku、debugfs 挂载点、节点路径、偏好、原始采样输出的报告；支持复制与系统分享，方便排障与留档。
 
@@ -147,7 +148,7 @@ gradle :app:testDebugUnitTest :app:assembleRelease
 
 当前工作区已构建好：
 - `/workspace/NpuMonitor/app/build/outputs/apk/release/app-release.apk`
-- `/workspace/NpuMonitor-v1.6.3.apk`（发布用副本）
+- `/workspace/NpuMonitor-v1.7.0.apk`（发布用副本）
 
 签名（release，自签名）：
 - keystore：`keystore/npu-monitor.jks`，alias `npumonitor`，store/key 密码均为 `npumonitor`

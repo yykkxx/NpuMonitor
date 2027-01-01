@@ -10,7 +10,7 @@
 
 - 目标设备：OnePlus 13 / 骁龙 8 Elite (SM8750) / Android 15+，包名 `com.yykkxx.npumonitor`
 - 仓库：https://github.com/yykkxx/NpuMonitor
-- 当前版本：**1.6.3（versionCode 17）**
+- 当前版本：**1.7.0（versionCode 18）**
 - 技术栈：Kotlin + Jetpack Compose + **Material Design 3**（默认亮色，可切暗色），minSdk 26 / targetSdk 34，AGP 8.3.1，Gradle 8.4，JDK 17
 
 ## 2. 构建环境（沙箱内已装好，直接可用）
@@ -38,7 +38,7 @@ cd /workspace/NpuMonitor
 | `Models.kt` | `NpuMetrics / CoreCpu / SysMetrics / Sample / HistoryPoint / MonitorState` |
 | `Sampler.kt` | 采样脚本生成（`buildScript` / `buildLoopScript`，温度段每 10 轮一次）+ 解析 `parse()`；`findDebugfs()` 从 `/proc/mounts` 找 debugfs 并缓存；各核心 CPU 差分、GPU 频率 |
 | `MetricDocs.kt` | 指标说明表（key/name/desc），主状态卡点击弹窗 + 概览「指标说明」卡片共用 |
-| `RecordStore.kt` | 详细记录：按天写入 `filesDir/records/npu_records_YYYYMMDD.csv`（只追加、不轮转、不删除）；内存保留最近 2000 条供二级页面展示（`snapshot()`）；`exportAllTo(ctx, out)` 流式导出全部历史（含旧版 `npu_records.csv(.1)`）；`readTailLines()` 倒读文件尾；`buildCsv()` 仅测试用 |
+| `RecordStore.kt` | 详细记录：按天写入 `filesDir/records/npu_records_YYYYMMDD.csv`（只追加、不轮转）；会话存 `records/sessions.txt`（每次打开应用/开始记录一段，距上次最后记录 <5s 视为同一会话）；内存保留最近 2000 条供列表展示（`snapshot()`）；`sessionsSnapshot()`、`beginSession()`、`deleteAll(ctx)`、`deleteOlderThan(ctx, cutoff)`（整天文件直接删、边界文件逐行过滤、会话清理）；`exportAllTo(ctx, out)` 流式导出全部历史；`deleteOlderThanInDir/deleteAllInDir` 为纯文件操作可单测 |
 | `Privilege.kt` | Root（`su`，识别 Magisk/KernelSU/APatch）与 Shizuku/Sui 双通道；`run()` 自动选路；Shizuku `newProcess` 是私有方法，靠反射调用；`buildDiagnostics()` 生成诊断报告 |
 | `ShellSession.kt` | **守护采样进程**：`start(backend, script)` 只起一次 `su -c` 或 Shizuku 远程 shell，读取线程逐行喂给 `MarkerBlockReader`，按 `@@BEGIN@@ … @@SAMPLE_END@@` 切块回调 |
 | `MonitorService.kt` | 前台服务：`monitorLoop()` 主循环、`ensureSession()` 维护守护进程（动态模式下按负载重建间隔）、`handleDaemonBlock()` 解析提交、`oneShotCycle()` 逐次采样回退、`dynamicIntervalMs()`、健康检查（9s 首包 / 7s 心跳）、通知（点击开关悬浮窗） |
@@ -56,6 +56,7 @@ cd /workspace/NpuMonitor
 ## 4. 关键行为约定（改代码前必读）
 
 - **权限**：自动模式 = Root 优先，否则已授权的 Shizuku/Sui；两者互为回退。Root 只自动探测一次，避免反复弹授权框；用户在「控制」页点「检测 Root」刷新缓存。Shizuku 须以 root 身份启动（或装 Sui 模块）才能读 debugfs。
+- **记录会话**：`RecordStore.beginSession()` 在 Application 初始化与 Activity ON_RESUME 调用（阈值 `SESSION_GAP_MS=5s`）；删除只能由「记录管理」页的二次确认触发，不要静默清理历史文件。
 - **图表窗口**：所有界面曲线显示最近 2 分钟（`DEFAULT_WINDOW_MS = 120_000`）；数据不足 2 分钟时用实际跨度铺满，满 2 分钟后固定窗口、旧点从左移出。曲线只描线不画数据点（`showPoints = false`），改回画点会被用户否决。**禁止按“当前点数”动态分桶降采样**（会让左移中的曲线反复变形），必须用按 epoch 对齐的固定 250ms 网格 `bucketize()`；平滑只作用于绘图副本，统计/CSV 用原始值。详细记录走 `RecordStore`（二级页面查看/导出），不要塞进 `history`。
 - **采样**：默认「动态」档在 **2000ms ~ 100ms** 浮动：
   `≥60% 或跳变≥15% → 100ms；≥40%/≥10% → 200ms；≥20%/≥5% → 500ms；≥8% → 1s；否则 2s`。
