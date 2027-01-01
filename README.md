@@ -11,11 +11,11 @@
 - **权限通道支持 Root 与 Shizuku / Sui**：Sui 是 Magisk 模块形态的 Shizuku 实现，App 通过同一套 Shizuku API 连接并在界面显示当前是 Shizuku 还是 Sui、root/shell 身份与授权状态。
 - **主界面紧凑布局（参考 KernelSU / BakaSU）**：顶部大标题 + 右上角圆形图标按钮（悬浮窗 / 主题切换）；固定主状态卡为圆环仪表 + 5 个指标块 + 迷你曲线；底部三栏 NavigationBar 切换「概览 / 图表 / 控制」，卡片统一 extraLarge 圆角、M3 色调表面与淡描边。
 - **二次元风格自适应启动图标**：原创二次元少女 + NPU 芯片线稿图标（`icon_src/npu_icon.png` 为原图，README 顶部展示）。
-- **自动检测并更新**：启动后自动检查 `update.json`（GitHub raw / jsDelivr / gh-proxy / ghfast 镜像）与 GitHub Releases API；发现新版本自动从 GitHub 或镜像下载，校验包名、版本与签名后调起系统安装器。也可在「控制」Tab 手动检查/安装。需要网络与「安装未知应用」权限。
+- **自动检测并更新**：启动后自动检查 `update.json`（GitHub raw / jsDelivr / gh-proxy / ghfast 镜像）与 GitHub Releases API；发现新版本**只提示、不自动下载**，由用户在「控制」Tab 的「应用更新」卡片手动点击「下载更新」；下载后校验包名、版本与签名再手动点击「安装更新」调起系统安装器。需要网络与「安装未知应用」权限。
 
 
 - 包名：`com.yykkxx.npumonitor`
-- 版本：`1.7.0`（versionCode 18）
+- 版本：`1.7.1`（versionCode 19）
 - 最低系统：Android 8.0（API 26），目标 API 34
 - 技术栈：Kotlin 1.9.22 + Jetpack Compose（Material3）+ 前台服务 + 原生 WindowManager 悬浮窗
 - 依赖权限：Root（`su`）或 Shizuku；悬浮窗权限；通知权限
@@ -148,7 +148,7 @@ gradle :app:testDebugUnitTest :app:assembleRelease
 
 当前工作区已构建好：
 - `/workspace/NpuMonitor/app/build/outputs/apk/release/app-release.apk`
-- `/workspace/NpuMonitor-v1.7.0.apk`（发布用副本）
+- `/workspace/NpuMonitor-v1.7.1.apk`（发布用副本）
 
 签名（release，自签名）：
 - keystore：`keystore/npu-monitor.jks`，alias `npumonitor`，store/key 密码均为 `npumonitor`

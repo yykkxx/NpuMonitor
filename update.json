@@ -1,12 +1,12 @@
 {
-  "versionCode": 18,
-  "versionName": "1.7.0",
-  "tag": "v1.7.0",
+  "versionCode": 19,
+  "versionName": "1.7.1",
+  "tag": "v1.7.1",
   "apkUrls": [
-    "https://github.com/yykkxx/NpuMonitor/releases/download/v1.7.0/app-release.apk",
-    "https://gh-proxy.com/https://github.com/yykkxx/NpuMonitor/releases/download/v1.7.0/app-release.apk",
-    "https://ghfast.top/https://github.com/yykkxx/NpuMonitor/releases/download/v1.7.0/app-release.apk",
-    "https://ghproxy.net/https://github.com/yykkxx/NpuMonitor/releases/download/v1.7.0/app-release.apk"
+    "https://github.com/yykkxx/NpuMonitor/releases/download/v1.7.1/app-release.apk",
+    "https://gh-proxy.com/https://github.com/yykkxx/NpuMonitor/releases/download/v1.7.1/app-release.apk",
+    "https://ghfast.top/https://github.com/yykkxx/NpuMonitor/releases/download/v1.7.1/app-release.apk",
+    "https://ghproxy.net/https://github.com/yykkxx/NpuMonitor/releases/download/v1.7.1/app-release.apk"
   ],
-  "notes": "1. 新增记录管理界面：按会话（每次打开应用）查看记录起止/时长/条数，支持「删除 10 天前」与「全部删除」，均二次确认。2. 其余同 v1.6.3。"
+  "notes": "1. 检测到更新后不再自动下载，需用户手动点击「下载更新」。2. 其余同 v1.7.0（记录管理、曲线不画点、全量导出）。"
 }

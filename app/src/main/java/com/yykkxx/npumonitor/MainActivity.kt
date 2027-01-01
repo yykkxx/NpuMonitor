@@ -464,14 +464,14 @@ private fun MonitorApp() {
         scope.launch {
             when (val r = UpdateChecker.check(ctx)) {
                 is UpdateChecker.CheckResult.Available -> {
+                    // 只提示新版本，不自动下载；由用户手动点击「下载更新」
                     updateUi = updateUi.copy(
                         checking = false,
                         available = true,
                         info = r.info,
                         latest = r.info.versionName,
-                        status = "发现新版本 v${r.info.versionName}"
+                        status = "发现新版本 v${r.info.versionName}，请手动点击「下载更新」"
                     )
-                    downloadUpdate(r.info, auto)
                 }
                 is UpdateChecker.CheckResult.Latest -> {
                     updateUi = updateUi.copy(
@@ -520,7 +520,7 @@ private fun MonitorApp() {
         }
     }
 
-    // 打开应用自动检查更新（GitHub + 镜像）；发现新版本自动下载并校验签名
+    // 打开应用自动检查更新（GitHub + 镜像）；发现新版本只提示，不自动下载，由用户手动点击下载
     LaunchedEffect(Unit) {
         if (!updateAutoTriggered) {
             updateAutoTriggered = true
@@ -1105,7 +1105,7 @@ private fun MonitorApp() {
                         // ---------------- 控制 ----------------
                         SectionCard(title = "应用更新", subtitle = "当前 v$currentVersion") {
                             Text(
-                                updateUi.status.ifEmpty { "启动时自动检查 GitHub 与镜像源；发现新版本会自动下载并校验签名。" },
+                                updateUi.status.ifEmpty { "启动时自动检查 GitHub 与镜像源；发现新版本只提示，不会自动下载，由你手动点击「下载更新」并校验签名。" },
                                 color = cs.onSurfaceVariant,
                                 fontSize = 11.sp
                             )
@@ -1165,7 +1165,7 @@ private fun MonitorApp() {
                                     Text(
                                         when {
                                             updateUi.file != null -> "安装更新"
-                                            updateUi.available -> "下载并更新"
+                                            updateUi.available -> "下载更新"
                                             else -> "检查更新"
                                         },
                                         fontWeight = FontWeight.SemiBold,
@@ -1182,7 +1182,7 @@ private fun MonitorApp() {
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "更新源：GitHub Releases 与镜像（raw / jsDelivr / gh-proxy / ghfast / ghproxy）；下载后校验包名、版本与签名。安装需允许「安装未知应用」。",
+                                "更新源：GitHub Releases 与镜像（raw / jsDelivr / gh-proxy / ghfast / ghproxy）；不会自动下载，下载后校验包名、版本与签名。安装需允许「安装未知应用」。",
                                 color = cs.onSurfaceVariant.copy(alpha = 0.8f),
                                 fontSize = 10.sp
                             )

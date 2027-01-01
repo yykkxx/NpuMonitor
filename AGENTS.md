@@ -10,7 +10,7 @@
 
 - 目标设备：OnePlus 13 / 骁龙 8 Elite (SM8750) / Android 15+，包名 `com.yykkxx.npumonitor`
 - 仓库：https://github.com/yykkxx/NpuMonitor
-- 当前版本：**1.7.0（versionCode 18）**
+- 当前版本：**1.7.1（versionCode 19）**
 - 技术栈：Kotlin + Jetpack Compose + **Material Design 3**（默认亮色，可切暗色），minSdk 26 / targetSdk 34，AGP 8.3.1，Gradle 8.4，JDK 17
 
 ## 2. 构建环境（沙箱内已装好，直接可用）
@@ -64,7 +64,7 @@ cd /workspace/NpuMonitor
 - **温度**：守护脚本每 10 轮才扫 `/sys/class/thermal`，缺失时 `Sampler.lastTemps` 复用上一轮，保证曲线连续。
 - **采样脚本禁止 fork 外部命令**：`Sampler.sampleBody` / `buildLoopScript` 必须用 shell 内建 `read` 重定向读文件（`[ -r ]` 守卫），否则 0.1s 档每轮十几个 `cat` + 温度轮几十个 `cat` 会导致周期性停顿；`DaemonTest` 有 `!contains("cat ")` 断言。
 - **节流**：悬浮窗 250ms、通知 1s；通知主体点击 = 开关悬浮窗（`ACTION_TOGGLE_OVERLAY`）。
-- **自动更新**：启动后 1.5s 静默检查；下载后必须通过包名 + 版本 + 签名校验才安装。发版必须同步改 `update.json`。
+- **自动更新**：启动后 1.5s 静默检查，**发现新版本只提示、不自动下载**（用户明确要求手动下载）；用户在「控制 → 应用更新」点「下载更新」后才下载，下载后须通过包名 + 版本 + 签名校验，再手动点「安装更新」。发版必须同步改 `update.json`。
 - **主题**：默认亮色 Material 3，顶栏圆形按钮切暗色，悬浮窗 `recreate()` 同步换肤；颜色一律取 `MaterialTheme.colorScheme`，不写死色值。卡片统一 `Card` + `shapes.extraLarge` + `surfaceContainerLow` + 淡描边；`LightColors/DarkColors` 已显式定义 surfaceContainer* 系列，不要删。
 
 ## 5. 改动的同步清单（每次发版）
